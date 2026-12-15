@@ -19,11 +19,14 @@
     #speed { left: 50%; bottom: 20px; transform: translateX(-50%); font-size: 16px; opacity: .85; }
     #kills { right: 24px; top: 16px; font-size: 18px; }
     #perf { left: 12px; top: 10px; font-size: 12px; opacity: .8; }
-    #wave { left: 50%; top: 14px; transform: translateX(-50%); width: 320px; text-align: center; font-size: 15px; }
-    #wavebar { height: 8px; margin-top: 5px; background: #0006; border-radius: 4px; overflow: hidden; }
-    #wavefill { height: 100%; width: 0; background: #ffd84d; transition: width .15s; }
-    #banner { left: 50%; top: 32%; transform: translateX(-50%); font-size: 34px; letter-spacing: 2px; opacity: 0; transition: opacity .3s; }
+    #stamina { left: 50%; top: calc(50% + 22px); transform: translateX(-50%); display: flex; gap: 4px; }
+    #stamina i { width: 18px; height: 4px; background: #0006; border-radius: 2px; overflow: hidden; }
+    #stamina b { display: block; height: 100%; background: #fff; transform-origin: left; }
+    #stamina.cue b { background: #4db8ff; box-shadow: 0 0 6px #4db8ff; }
+    #deadbar { width: 320px; height: 10px; margin: 10px auto 4px; background: #0008; border-radius: 5px; overflow: hidden; }
+    #deadFill { height: 100%; width: 0; background: #ffd84d; }
     #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; will-change: opacity; }
+    #pulse { inset: 0; box-shadow: inset 0 0 220px 30px #600; opacity: 0; will-change: opacity; }
     .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
     .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
     .overlay p { margin: 4px 0; opacity: .9; }
@@ -38,25 +41,25 @@
   <div id="crosshair" class="hud"></div>
   <div id="hitmarker" class="hud"></div>
   <div id="hurt" class="hud"></div>
+  <div id="pulse" class="hud"></div>
+  <div id="stamina" class="hud"></div>
   <div id="hp" class="hud"></div>
   <div id="ammo" class="hud"></div>
   <div id="speed" class="hud"></div>
   <div id="kills" class="hud"></div>
   <div id="perf" class="hud"></div>
-  <div id="wave" class="hud"><span id="wavetext"></span><div id="wavebar"><div id="wavefill"></div></div></div>
-  <div id="banner" class="hud"></div>
   <div id="start" class="overlay">
     <h1>potential-potato</h1>
     <p><b>Click to play</b></p>
-    <p>WASD move · Space jump / double jump · Shift slide (ground) / dash (air)</p>
+    <p>WASD move · Space jump / double jump · Shift tap: dash (aim down in the air to slam) · Shift hold: crouch, or slide when moving fast</p>
+    <p>Crouch + tap W: slide · Jump while the stamina bar is blue: dash-jump / mantle jump</p>
     <p>Mouse aim + shoot · Right-click melee (knocks robots back) · R reload · T tuning panel · Esc pause</p>
-    <p>Jump into a ledge while holding W to mantle up; hold Shift as you top out to slide off it.</p>
-    <p>Survive 10 waves of robots. Orange ones rush you, purple ones shoot.</p>
+    <p>Jump into a ledge while holding W to mantle up; jump again at the top to launch, or hold Shift to slide off it.</p>
+    <p>The robots don't stop coming. Orange ones rush you, purple ones shoot.</p>
     <p>Bunny hop: jump again right as you land. Turn the mouse while holding A or D in the air to build speed.</p>
   </div>
   <div id="pause" class="overlay hidden"><h1>Paused</h1><p>Click to resume</p></div>
-  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><p>Press R to restart</p></div>
-  <div id="won" class="overlay hidden"><h1>Demo cleared!</h1><p id="wonStats"></p><p>Press R to play again</p></div>
+  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><div id="deadbar"><div id="deadFill"></div></div><p id="deadBest"></p><p>Press R to restart</p></div>
   <div id="panel" class="hidden"></div>
   <script type="module" src="./src/main.js"></script>
 </body>

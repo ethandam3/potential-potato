@@ -116,10 +116,36 @@ gun.scale.setScalar(0.65);
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
 const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
-  wave: $("wavetext"), fill: $("wavefill"), banner: $("banner") };
-let bannerT = 0;
-if (!config.waveMode) $("wave").style.display = "none";
-const banner = (text, seconds = 2) => { hud.banner.textContent = text; bannerT = seconds; };
+  pulse: $("pulse"), stamina: $("stamina"), pips: [] };
+const bestWave = () => { try { return +localStorage.getItem("pp-best-wave") || 0; } catch { return 0; } };
+const saveBest = (w) => { try { localStorage.setItem("pp-best-wave", String(w)); } catch {} };
+
+// sounds are synthesized, no files: a low thump when a wave arrives, a whoosh on a mantle jump
+let audio = null;
+function sound(kind) {
+  if (!audio) return;
+  const t = audio.currentTime, gain = audio.createGain();
+  gain.connect(audio.destination);
+  if (kind === "thump") {
+    const o = audio.createOscillator();
+    o.frequency.setValueAtTime(70, t);
+    o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
+    gain.gain.setValueAtTime(0.6, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    o.connect(gain); o.start(t); o.stop(t + 0.9);
+  } else {
+    const n = audio.createBufferSource(), f = audio.createBiquadFilter(), len = audio.sampleRate * 0.3;
+    n.buffer = audio.createBuffer(1, len, audio.sampleRate);
+    const d = n.buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    f.type = "bandpass"; f.Q.value = 1.5;
+    f.frequency.setValueAtTime(400, t);
+    f.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
+    gain.gain.setValueAtTime(0.35, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    n.connect(f).connect(gain); n.start(t);
+  }
+}
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v; };
 
@@ -133,7 +159,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space") e.preventDefault();
   if (e.repeat) return;
   if (e.code === "KeyT") return togglePanel();
-  if (e.code === "KeyR") { if (g.player.dead || g.won) return restart(); edges.reload = true; }
+  if (e.code === "KeyR") { if (g.player.dead) return restart(); edges.reload = true; }
   if (e.code === "Space") edges.jump = true;
   if (e.code === "ShiftLeft" || e.code === "ShiftRight") edges.shift = true;
   keys.add(e.code);
@@ -152,11 +178,16 @@ addEventListener("mousedown", (e) => {
 });
 addEventListener("contextmenu", (e) => e.preventDefault()); // right-click is melee, not the browser menu
 addEventListener("mouseup", (e) => { if (e.button === 0) firing = false; });
-$("start").addEventListener("click", () => { started = true; $("start").classList.add("hidden"); lock(); });
+$("start").addEventListener("click", () => {
+  started = true;
+  $("start").classList.add("hidden");
+  audio ??= new AudioContext(); // browsers only allow sound after a click
+  lock();
+});
 $("pause").addEventListener("click", lock);
 canvas.addEventListener("click", () => { if (started && !locked()) lock(); });
 document.addEventListener("pointerlockchange", () => {
-  $("pause").classList.toggle("hidden", locked() || !started || g.player.dead || g.won);
+  $("pause").classList.toggle("hidden", locked() || !started || g.player.dead);
   if (!locked()) firing = false;
 });
 
@@ -171,7 +202,6 @@ const readInput = () => ({
 function restart() {
   resetRun(g);
   $("dead").classList.add("hidden");
-  $("won").classList.add("hidden");
   lock();
 }
 
@@ -184,7 +214,7 @@ const savePrev = () => {
   for (const b of g.bots) { b.px = b.x; b.py = b.y; b.pz = b.z; }
 };
 savePrev();
-let shake = 0, hitT = 0, hurtT = 0, flashT = 0, kick = 0, swing = 0, fovNow = config.fov, eyeNow = 1.6;
+let shake = 0, hitT = 0, hurtT = 0, pulseT = 0, dipT = 0, flashT = 0, kick = 0, swing = 0, fovNow = config.fov, eyeNow = 1.6;
 const frameMs = [];
 let perfT = 0;
 
@@ -193,7 +223,7 @@ function frame(now) {
   last = now;
   frameMs.push(dt * 1000);
   if (frameMs.length > 240) frameMs.shift();
-  if (started && locked() && !g.player.dead && !g.won) {
+  if (started && locked() && !g.player.dead) {
     if (g.hitstop > 0) g.hitstop -= dt; // hitstop: the game freezes for a beat on hits; drawing goes on
     else {
       acc += dt;
@@ -228,16 +258,22 @@ function handleEvents() {
       hurtT = 0.5;
       shake += config.shakeHurt;
     } else if (e.type === "death") {
-      $("deadStats").textContent = `Wave ${g.wave} / ${config.waveCount} · Kills: ${g.kills}`;
+      // the only place the run's progress shows: how far you got, and how close you were to clearing that wave
+      const best = Math.max(bestWave(), g.wave);
+      saveBest(best);
+      $("deadStats").textContent = `Wave ${g.wave} · Kills: ${g.kills}`;
+      $("deadFill").style.width = `${g.waveTotal ? Math.round((100 * g.waveKilled) / g.waveTotal) : 0}%`;
+      $("deadBest").textContent = `${g.waveTotal - g.waveKilled} left in that wave · Best: wave ${best}`;
       $("dead").classList.remove("hidden");
       firing = false;
-    } else if (e.type === "waveStart") banner(`WAVE ${e.wave}`);
-    else if (e.type === "waveClear") banner(e.wave < config.waveCount ? `WAVE ${e.wave} CLEARED` : "FINAL WAVE CLEARED", 3);
-    else if (e.type === "win") {
-      $("wonStats").textContent = `Kills: ${g.kills} · Time: ${Math.floor(g.time / 60)}:${String(Math.floor(g.time % 60)).padStart(2, "0")}`;
-      $("won").classList.remove("hidden");
-      firing = false;
-    } else if (e.type === "dash") fovNow += 8;
+    } else if (e.type === "waveStart") { pulseT = 1; sound("thump"); } // no number: you just feel the next one coming
+    else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; }
+    else if (e.type === "dashJump") fovNow += 6;
+    else if (e.type === "mantleJump") {
+      if (config.juiceDip) dipT = 0.25;
+      if (config.juiceFov) fovNow += 12;
+      if (config.juiceSound) sound("whoosh");
+    }
     else if (e.type === "melee") { swing = 1; if (e.hits) shake += 0.06; }
     else if (e.type === "mantleSlide") fovNow += 5;
     else if (e.type === "reset") savePrev();
@@ -251,9 +287,10 @@ function render(alpha, dt) {
   shake *= Math.exp(-10 * dt);
   camera.position.set(
     prev.x + (p.x - prev.x) * alpha + (Math.random() - 0.5) * shake,
-    prev.y + (p.y - prev.y) * alpha + eyeNow + (Math.random() - 0.5) * shake,
+    prev.y + (p.y - prev.y) * alpha + eyeNow - dipT * 0.7 + (Math.random() - 0.5) * shake, // mantle jump: dip, then...
     prev.z + (p.z - prev.z) * alpha);
-  camera.rotation.set(pitch + p.recoil, yaw, p.sliding ? -0.06 : 0);
+  camera.rotation.set(pitch + p.recoil + dipT * 0.25, yaw, p.sliding ? -0.06 : 0); // ...kick up
+  dipT = Math.max(0, dipT - dt);
   const fovGoal = config.fov + config.fovKick * Math.min(1, hs / config.softCap);
   fovNow += (fovGoal - fovNow) * Math.min(1, 8 * dt);
   if (Math.abs(camera.fov - fovNow) > 0.01 || camera.aspect !== innerWidth / innerHeight) {
@@ -297,12 +334,14 @@ function render(alpha, dt) {
   setText(hud.speed, `${hs.toFixed(1)} m/s`);
   setStyle(hud.speed, "color", hs > config.runSpeed + 0.5 ? "rgb(255, 216, 77)" : "rgb(255, 255, 255)");
   setText(hud.kills, `Kills ${g.kills}`);
-  if (config.waveMode) {
-    setText(hud.wave, g.wave ? `Wave ${g.wave} / ${config.waveCount} · ${g.waveTotal - g.waveKilled} left` : "Get ready…");
-    setStyle(hud.fill, "width", `${g.waveTotal ? Math.round((100 * g.waveKilled) / g.waveTotal) : 0}%`);
+  pulseT = Math.max(0, pulseT - dt * 0.8);
+  setStyle(hud.pulse, "opacity", pulseT.toFixed(2));
+  if (hud.pips.length !== config.staminaMax) {
+    hud.stamina.innerHTML = "<i><b></b></i>".repeat(config.staminaMax);
+    hud.pips = [...hud.stamina.querySelectorAll("b")];
   }
-  bannerT -= dt;
-  setStyle(hud.banner, "opacity", bannerT > 0 ? "1" : "0");
+  hud.stamina.classList.toggle("cue", p.jumpCue); // blue: a dash-jump or mantle jump is open right now
+  hud.pips.forEach((b, i) => setStyle(b, "transform", `scaleX(${Math.min(1, Math.max(0, p.stamina - i)).toFixed(2)})`));
   perfT -= dt;
   if (perfT <= 0) {
     perfT = 0.25;
@@ -343,7 +382,9 @@ function buildPanel() {
   for (const key of Object.keys(config)) {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
-    const step = ["airJumps", "magSize", "botCount", "waveCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "mantleNeedsJump"].includes(key) ? 1 : max / 300; // counts stay whole
+    const whole = ["airJumps", "magSize", "botCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "shooterRampWaves",
+      "staminaMax", "slideCurve", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
+    const step = whole.includes(key) ? 1 : max / 300; // counts and switches stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");
     input.oninput = () => { config[key] = +input.value; out.textContent = +(+input.value).toFixed(3); };

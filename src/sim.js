@@ -2,7 +2,7 @@
 // step() advances the game by a fixed dt and pushes what happened into g.events for the renderer to show.
 import { rampHeight } from "./arena.js";
 
-const EYE = 1.6, SLIDE_EYE = 0.9, PLAYER_R = 0.4, BODY_H = 1.8, BOT_R = 0.5;
+const EYE = 1.6, SLIDE_EYE = 0.9, CROUCH_EYE = 1.0, PLAYER_R = 0.4, BODY_H = 1.8, CROUCH_H = 1.1, BOT_R = 0.5;
 const STEP_UP = 0.6, SNAP_DOWN = 0.35;
 
 export function createGame(cfg, arena) {
@@ -20,14 +20,15 @@ export function resetRun(g) {
   g.player = {
     x, y, z, vx: 0, vy: 0, vz: 0, r: PLAYER_R, h: BODY_H, grounded: false,
     yaw: 0, pitch: 0, recoil: 0, coyote: 0, jumpBuf: 0, airJumps: c.airJumps,
-    dashReady: true, dashCd: 0, sliding: false, slideCd: 0,
+    dashReady: true, dashT: 0, dashGrace: 0, dashGround: false, dashDir: [0, 0, 0], dashSpeed: 0, dashExit: 0,
+    stamina: c.staminaMax, jumpCue: false, sliding: false, slideDecel: 0, slideArmed: false, crouched: false, prevFwd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
-    meleeCd: 0, mantleT: 0, recentSpeed: 0,
+    meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0,
   };
   g.kills = 0;
   g.bots = [];
-  // waves: wave 0 is the short calm before wave 1; toSpawn trickles in so a swarm arrives over a few seconds
-  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay, won: false });
+  // waves (endless): wave 0 is the short calm before wave 1; toSpawn trickles in so a swarm arrives over a few seconds
+  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay });
   if (!c.waveMode) for (let i = 0; i < c.botCount; i++) g.bots.push(spawnBot(g, {}, "shooter"));
   for (const b of g.bullets) b.on = false;
   g.events.push({ type: "reset" });
@@ -35,13 +36,14 @@ export function resetRun(g) {
 
 function stepWaves(g, dt) {
   const c = g.cfg;
-  if (g.won || g.player.dead) return;
+  if (g.player.dead) return;
   if (g.toSpawn > 0) {
     g.spawnT -= dt;
-    if (g.spawnT > 0) return;
+    if (g.spawnT > 0 || g.bots.filter((b) => !b.dead).length >= c.swarmMax) return; // the rest wait for room
     g.spawnT = c.spawnInterval;
     g.toSpawn--;
-    const kind = ++g.spawned % c.shooterEvery === 0 ? "shooter" : "rusher";
+    const every = Math.max(2, c.shooterEvery - Math.floor((g.wave - 1) / c.shooterRampWaves)); // more shooters as waves go on
+    const kind = ++g.spawned % every === 0 ? "shooter" : "rusher";
     const free = g.bots.find((b) => b.dead) ?? (g.bots.push({}), g.bots.at(-1)); // reuse dead bots: no garbage mid-fight
     spawnBot(g, free, kind);
     return;
@@ -49,17 +51,17 @@ function stepWaves(g, dt) {
   if (g.waveKilled < g.waveTotal) return;
   g.breakT -= dt;
   if (g.breakT > 0) return;
-  if (g.wave >= c.waveCount) { g.won = true; g.events.push({ type: "win" }); return; }
   g.wave++;
-  g.waveTotal = g.toSpawn = Math.min(c.swarmMax, c.waveBase + c.waveGrowth * (g.wave - 1));
+  g.waveTotal = g.toSpawn = c.waveBase + c.waveGrowth * (g.wave - 1); // endless: no last wave
+  g.rusherScale = Math.min(c.rusherSpeedMax, 1 + c.rusherSpeedGrowth * (g.wave - 1));
   g.waveKilled = 0;
   g.breakT = c.waveBreak;
   g.events.push({ type: "waveStart", wave: g.wave });
 }
 
-export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : EYE);
+export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : p.crouched ? CROUCH_EYE : EYE);
 
-// input: { fwd, side (−1..1), jumpPressed, shiftHeld, shiftPressed, fire, reloadPressed, meleePressed, yaw, pitch }
+// input: { fwd, side (−1..1), jumpPressed, shiftHeld, shiftPressed (tap: dash, hold: crouch/slide), fire, reloadPressed, meleePressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
   if (g.cfg.waveMode) stepWaves(g, dt);
@@ -76,11 +78,9 @@ function stepPlayer(g, inp, dt) {
   p.pitch = inp.pitch;
   p.coyote = p.grounded ? c.coyoteTime : Math.max(0, p.coyote - dt);
   p.jumpBuf = Math.max(0, p.jumpBuf - dt);
-  p.dashCd = Math.max(0, p.dashCd - dt);
-  p.slideCd = Math.max(0, p.slideCd - dt);
   p.meleeCd = Math.max(0, p.meleeCd - dt);
   // speed from just before you hit a wall, so a mantle can hand it back to you
-  p.recentSpeed = Math.max(Math.hypot(p.vx, p.vz), p.recentSpeed - c.mantleSpeedDecay * dt);
+  p.recentSpeed = Math.max(p.dashT > 0 ? p.dashExit : Math.hypot(p.vx, p.vz), p.recentSpeed - c.mantleSpeedDecay * dt); // a dash's burst doesn't count
 
   const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); // forward on the ground plane
   if (inp.meleePressed && p.meleeCd <= 0) melee(g, p, fx, fz);
@@ -91,73 +91,135 @@ function stepPlayer(g, inp, dt) {
   let wx = fx * inp.fwd + Math.cos(p.yaw) * inp.side, wz = fz * inp.fwd - Math.sin(p.yaw) * inp.side;
   const wl = Math.hypot(wx, wz);
   if (wl > 0) { wx /= wl; wz /= wl; }
+  const fwdTap = inp.fwd > 0 && !(p.prevFwd > 0);
+  p.prevFwd = inp.fwd;
+  if (p.dashT <= 0) p.stamina = Math.min(c.staminaMax, p.stamina + dt / c.staminaRegen);
+  p.dashGrace = Math.max(0, p.dashGrace - dt);
+  const canDashJump = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
 
   // Jump: on the ground (or just off a ledge) it's a ground jump. In the air, a press shortly
   // before landing waits for the landing (that's what makes bunny hops work); otherwise it's the double jump.
-  if (inp.jumpPressed) {
+  let jumped = false;
+  if (inp.jumpPressed && canDashJump) { // dash-jump: jump during a ground dash for a long, fast jump (2 stamina total)
+    const s = Math.max(p.dashExit, c.dashJumpSpeed); // your pre-dash speed or more, not the burst itself
+    p.stamina -= 1;
+    p.vx = p.dashDir[0] * s;
+    p.vz = p.dashDir[2] * s;
+    p.vy = c.dashJumpVel;
+    Object.assign(p, { dashT: 0, dashGrace: 0, dashGround: false, grounded: false, coyote: 0, sliding: false });
+    jumped = true;
+    g.events.push({ type: "dashJump" });
+  } else if (inp.jumpPressed) {
     if (p.grounded || p.coyote > 0) p.jumpBuf = c.jumpBuffer;
     else if (p.vy < 0 && p.y - groundBelow(g, p) <= -p.vy * c.jumpBuffer + 0.05) p.jumpBuf = c.jumpBuffer;
-    else if (p.airJumps > 0) {
+    else if (p.airJumps > 0 && p.stamina >= 1) {
       p.airJumps--;
+      p.stamina -= 1;
+      if (p.dashT > 0) endDash(g, p); // leave the dash at its exit speed, not the burst
       p.vy = c.doubleJumpVel;
       g.events.push({ type: "doubleJump" });
     }
   }
-  let jumped = false;
-  if (p.jumpBuf > 0 && (p.grounded || p.coyote > 0)) {
+  if (!jumped && p.jumpBuf > 0 && (p.grounded || p.coyote > 0)) {
+    if (p.dashT > 0) endDash(g, p);
     p.vy = c.jumpVel;
-    p.grounded = false;
-    p.coyote = 0;
-    p.jumpBuf = 0;
-    p.sliding = false;
+    Object.assign(p, { grounded: false, coyote: 0, jumpBuf: 0, sliding: false, crouched: false });
     jumped = true;
     g.events.push({ type: "jump" });
   }
 
-  // Shift: dash in the air, slide on the ground
+  // Shift press: dash (1 stamina). Air dashes go where you look, so aiming at the floor slams you down.
+  // On the ground with no direction held it crouches instead.
   let hs = Math.hypot(p.vx, p.vz);
-  if (inp.shiftPressed && !p.grounded && !jumped && p.dashReady && p.dashCd <= 0) {
-    const dx = wl > 0 ? wx : fx, dz = wl > 0 ? wz : fz, s = Math.max(hs, c.dashSpeed);
-    p.vx = dx * s;
-    p.vz = dz * s;
-    p.vy = Math.max(p.vy, c.dashLift);
-    p.dashReady = false;
-    p.dashCd = c.dashCooldown;
-    g.events.push({ type: "dash" });
+  if (inp.shiftPressed && !jumped && p.dashT <= 0 && p.stamina >= 1 && (p.grounded ? wl > 0 : p.dashReady)) {
+    const hx = wl > 0 ? wx : fx, hz = wl > 0 ? wz : fz;
+    const dy = p.grounded ? 0 : Math.min(Math.sin(p.pitch), c.dashUpMax), k = Math.sqrt(1 - dy * dy);
+    p.stamina -= 1;
+    p.dashDir = [hx * k, dy, hz * k];
+    p.dashSpeed = Math.max(hs, c.dashDistance / c.dashTime); // a dash never slows you down
+    p.dashExit = Math.max(hs, c.dashExitSpeed);
+    Object.assign(p, { dashT: c.dashTime, dashGround: p.grounded, sliding: false, crouched: false });
+    if (!p.grounded) p.dashReady = false;
+    g.events.push({ type: "dash", down: dy < -0.5 });
   }
-  if (p.grounded && !jumped && inp.shiftHeld && !p.sliding && hs >= c.slideMinSpeed) {
-    p.sliding = true;
-    if (p.slideCd <= 0) {
-      const s = (hs + c.slideBoost) / hs;
-      p.vx *= s;
-      p.vz *= s;
-      p.slideCd = c.slideCooldown;
-    }
-    g.events.push({ type: "slide" });
+  if (p.dashT > 0) {
+    p.dashT -= dt;
+    p.vx = p.dashDir[0] * p.dashSpeed;
+    p.vz = p.dashDir[2] * p.dashSpeed;
+    if (!p.dashGround) p.vy = p.dashDir[1] * p.dashSpeed;
+    if (p.dashT <= 0) endDash(g, p);
   }
+
+  // Holding Shift on the ground: slide if you came in fast (out of a dash, a landing) or tapped W while
+  // crouched; otherwise crouch. Slide length grows with entry speed, with diminishing returns.
+  hs = Math.hypot(p.vx, p.vz);
+  if (p.grounded && !jumped && p.dashT <= 0 && inp.shiftHeld && !p.sliding &&
+      ((p.slideArmed && hs >= c.slideMinSpeed) || (p.crouched && fwdTap))) startSlide(g, p, hs, fx, fz);
   hs = Math.hypot(p.vx, p.vz);
   if (p.sliding && (!inp.shiftHeld || hs < c.slideEndSpeed)) p.sliding = false;
+  if (p.grounded) p.slideArmed = false;
+  p.crouched = p.grounded && !p.sliding && p.dashT <= 0 && (inp.shiftHeld || (p.h < BODY_H && !headroom(g, { ...p, h: BODY_H }, p.y))); // stay down under a low ceiling
+  p.h = p.sliding || p.crouched ? CROUCH_H : BODY_H;
 
-  if (p.grounded && !jumped) {
-    friction(p, p.sliding ? c.slideFriction : c.friction, c.stopSpeed, dt);
-    if (p.sliding) slopeAccel(g, p, dt);
-    else if (wl > 0) accelerate(p, wx, wz, c.runSpeed, c.groundAccel, dt);
+  if (p.dashT > 0) {
+    // the dash sets the velocity on its own: no friction or steering
+  } else if (p.grounded && !jumped) {
+    if (p.sliding) {
+      if (!slopeAccel(g, p, dt)) { // downhill a slide keeps building speed (the incline launch); elsewhere it runs out
+        const k = Math.max(0, hs - p.slideDecel * dt) / (hs || 1);
+        p.vx *= k;
+        p.vz *= k;
+      }
+    } else {
+      friction(p, c.friction, c.stopSpeed, dt);
+      if (wl > 0) accelerate(p, wx, wz, p.crouched ? c.crouchSpeed : c.runSpeed, c.groundAccel, dt);
+    }
   } else if (wl > 0) {
     airAccelerate(p, wx, wz, c.runSpeed, c.airCap, c.airAccel, dt);
   }
   hs = Math.hypot(p.vx, p.vz);
-  if (hs > c.softCap) {
+  if (hs > c.softCap && p.dashT <= 0) {
     const s = (hs - (hs - c.softCap) * Math.min(1, c.capDrag * dt)) / hs;
     p.vx *= s;
     p.vz *= s;
   }
 
-  p.vy -= c.gravity * dt;
+  if (p.dashT <= 0 || p.dashGround) p.vy -= c.gravity * dt;
   moveBody(g, p, dt);
   if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; }
-  else p.sliding = false;
+  else { p.sliding = false; p.crouched = false; p.slideArmed = true; p.h = BODY_H; }
+  p.jumpCue = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
 
   stepGun(g, inp, dt);
+}
+
+function endDash(g, p) {
+  const s = p.dashExit, c = g.cfg;
+  p.vx = p.dashDir[0] * s;
+  p.vz = p.dashDir[2] * s;
+  if (!p.dashGround) p.vy = p.dashDir[1] * s;
+  p.dashT = 0;
+  if (p.dashGround) { p.dashGrace = c.dashJumpGrace; p.slideArmed = true; } // hold Shift through a ground dash: dash-slide
+}
+
+// How far a slide goes from a given entry speed: a short run still gives a useful slide, a full run the longest one.
+export function slideDistance(c, v) {
+  const r = c.runSpeed, curve = [
+    Math.sqrt(v / r),                              // 0: sqrt
+    Math.log1p(v) / Math.log1p(r),                 // 1: log
+    (1 - Math.exp(-v / r)) / (1 - Math.exp(-1)),   // 2: 1 - exp
+  ][Math.round(c.slideCurve)] ?? 1;
+  return c.slideDistMin + (c.slideDistRun - c.slideDistMin) * curve;
+}
+
+function startSlide(g, p, entry, fx, fz) {
+  const c = g.cfg, v0 = Math.max(entry, c.slideStartSpeed), hs = Math.hypot(p.vx, p.vz);
+  const dx = hs > 0.5 ? p.vx / hs : fx, dz = hs > 0.5 ? p.vz / hs : fz;
+  p.vx = dx * v0;
+  p.vz = dz * v0;
+  p.slideDecel = (v0 * v0 - c.slideEndSpeed ** 2) / (2 * slideDistance(c, entry)); // stops right at slideDistance on flat ground
+  Object.assign(p, { sliding: true, crouched: false, slideArmed: false });
+  g.events.push({ type: "slide" });
 }
 
 // ---------- mantle ----------
@@ -173,7 +235,7 @@ function tryMantle(g, p, inp, fx, fz) {
   const lift = top - p.y;
   if (lift <= STEP_UP || lift > c.mantleReach) return false;
   if (!headroom(g, { x: tx, z: tz, r: p.r, h: p.h, y: 0 }, top)) return false;
-  Object.assign(p, { mantleT: c.mantleTime, mantleFrom: [p.x, p.y, p.z], mantleTo: [tx, top, tz], mantleSpeed: p.recentSpeed, sliding: false });
+  Object.assign(p, { mantleT: c.mantleTime, mantleFrom: [p.x, p.y, p.z], mantleTo: [tx, top, tz], mantleSpeed: p.recentSpeed, sliding: false, crouched: false, dashT: 0, h: BODY_H });
   g.events.push({ type: "mantle" });
   return true;
 }
@@ -181,24 +243,31 @@ function tryMantle(g, p, inp, fx, fz) {
 function stepMantle(g, p, inp, fx, fz, dt) {
   const c = g.cfg, [x0, y0, z0] = p.mantleFrom, [x1, y1, z1] = p.mantleTo;
   p.mantleT -= dt;
-  const t = 1 - Math.max(0, p.mantleT) / c.mantleTime, up = 1 - (1 - t) ** 2, over = t * t; // up first, then over the edge
+  const left = Math.max(0, p.mantleT) / c.mantleTime, t = 1 - left, up = 1 - (1 - t) ** 2, over = t * t; // up first, then over the edge
   p.x = x0 + (x1 - x0) * over;
   p.y = y0 + (y1 - y0) * up;
   p.z = z0 + (z1 - z0) * over;
   p.vx = p.vz = p.vy = 0;
   p.grounded = false;
+  // mantle jump: jump in the last part of the mantle (a press just before the window still counts) to launch off the top
+  const open = left <= c.mantleJumpWindow;
+  p.mantleJumpBuf = inp.jumpPressed && left <= c.mantleJumpWindow + c.jumpBuffer / c.mantleTime ? c.jumpBuffer : Math.max(0, p.mantleJumpBuf - dt);
+  p.jumpCue = open;
+  if (open && p.mantleJumpBuf > 0) {
+    const s = c.mantleJumpKeep >= 0.5 ? p.mantleSpeed + c.mantleJumpSpeed : Math.max(p.mantleSpeed, c.mantleJumpSpeed);
+    Object.assign(p, { x: x1, y: y1, z: z1, vx: fx * s, vz: fz * s, vy: c.mantleJumpVel, mantleT: 0, mantleJumpBuf: 0, jumpCue: false });
+    Object.assign(p, { airJumps: c.airJumps, dashReady: true, slideArmed: true });
+    g.events.push({ type: "mantleJump" });
+    return;
+  }
   if (p.mantleT > 0) return;
-  let s = p.mantleSpeed;
+  p.vx = fx * p.mantleSpeed;
+  p.vz = fz * p.mantleSpeed;
+  Object.assign(p, { grounded: true, airJumps: c.airJumps, dashReady: true, jumpCue: false });
   if (inp.shiftHeld) {
-    s = Math.max(s, c.mantleSlideSpeed);
-    p.sliding = true;
+    startSlide(g, p, Math.max(p.mantleSpeed, c.mantleSlideSpeed), fx, fz);
     g.events.push({ type: "mantleSlide" });
   }
-  p.vx = fx * s;
-  p.vz = fz * s;
-  p.grounded = true;
-  p.airJumps = c.airJumps;
-  p.dashReady = true;
 }
 
 // ---------- melee (right-click) ----------
@@ -260,7 +329,7 @@ function airAccelerate(p, wx, wz, wishSpeed, airCap, accel, dt) {
   p.vz += a * wz;
 }
 
-// Sliding down a ramp speeds you up: gravity along the slope.
+// Sliding down a ramp speeds you up: gravity along the slope. Returns true when you're moving downhill.
 function slopeAccel(g, p, dt) {
   for (const r of g.arena.ramps) {
     const h = rampHeight(r, p.x, p.z);
@@ -269,8 +338,9 @@ function slopeAccel(g, p, dt) {
     const dir = -Math.sign(k); // downhill along the ramp axis
     if (r.axis === "x") p.vx += dir * a * dt;
     else p.vz += dir * a * dt;
-    return;
+    return dir * (r.axis === "x" ? p.vx : p.vz) > 0; // moving downhill
   }
+  return false;
 }
 
 // ---------- gun (hitscan) ----------
@@ -371,8 +441,9 @@ function stepBot(g, b, dt) {
 // Rushers: the swarm. Run straight at you, hop over things (and up to you), hit on contact.
 function stepRusher(g, b, tx, tz, dist, dt) {
   const c = g.cfg, p = g.player, control = b.grounded ? 8 : 1.5;
-  b.vx += (tx * c.rusherSpeed - b.vx) * Math.min(1, control * dt);
-  b.vz += (tz * c.rusherSpeed - b.vz) * Math.min(1, control * dt);
+  const v = c.rusherSpeed * (g.rusherScale ?? 1);
+  b.vx += (tx * v - b.vx) * Math.min(1, control * dt);
+  b.vz += (tz * v - b.vz) * Math.min(1, control * dt);
   if (b.grounded && (b.blocked || (p.y - b.y > 1.5 && dist < 8))) b.vy = c.jumpVel;
   b.vy -= c.gravity * dt;
   moveBody(g, b, dt);

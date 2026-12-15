@@ -21,17 +21,27 @@ export const config = {
   softCap: 18,           // above this horizontal speed, drag pulls you back
   capDrag: 1.5,
 
-  // Shift on the ground: slide
-  slideMinSpeed: 5,
-  slideBoost: 4,
-  slideFriction: 0.6,
-  slideEndSpeed: 3,
-  slideCooldown: 1,      // between boosts; you can still slide without one
+  // stamina: dash, air-dash and double jump cost 1 pip, a dash-jump 2; slides and mantles are free
+  staminaMax: 3,
+  staminaRegen: 3,       // seconds per pip (Deadlock: about 4.5)
 
-  // Shift in the air: dash
-  dashSpeed: 16,
-  dashLift: 1.5,
-  dashCooldown: 0.9,
+  // Shift tap: dash. Fixed distance, so it reads the same at any speed; it never slows you down.
+  dashDistance: 6,
+  dashTime: 0.2,
+  dashExitSpeed: 10,     // speed you keep when the dash ends
+  dashUpMax: 0.35,       // air dashes follow your aim, but only this much upward (sin of the angle)
+  dashJumpSpeed: 14,     // dash-jump: jump during a ground dash (blue stamina) for a long jump
+  dashJumpVel: 6,
+  dashJumpGrace: 0.12,   // the dash-jump window stays open this long after the dash ends
+
+  // Shift hold: crouch, or slide when you come in fast (out of a dash or a landing) or tap W while crouched
+  crouchSpeed: 3.5,
+  slideCurve: 1,         // slide length vs entry speed: 0 sqrt, 1 log, 2 1-exp
+  slideDistMin: 3,       // meters from a standstill (crouch + tap W)
+  slideDistRun: 8,       // meters from a full run (runSpeed)
+  slideStartSpeed: 7,    // a slide never starts slower than this
+  slideMinSpeed: 5,      // a landing or dash needs this much speed to turn into a slide
+  slideEndSpeed: 3,
 
   // gun (auto rifle, hitscan)
   fireRate: 10,
@@ -57,16 +67,18 @@ export const config = {
   botJumpRate: 0.3,      // random hops per second
   botRespawn: 2,
 
-  // waves (demo: 10 waves on one arena, growing to a 40-dummy swarm)
+  // waves (demo: endless on one arena, at most 40 dummies alive at once)
   waveMode: true,        // false: a fixed botCount of shooters that respawn (tests, benchmarks)
-  waveCount: 10,
   waveBase: 6,           // dummies in wave 1
-  waveGrowth: 4,         // more per wave
-  swarmMax: 40,
+  waveGrowth: 4,         // more per wave, forever
+  swarmMax: 40,          // most alive at once; the rest of a wave waits for room
   spawnInterval: 0.25,   // a swarm trickles in instead of popping in all at once
   firstWaveDelay: 2,
   waveBreak: 4,          // breather between waves
-  shooterEvery: 4,       // every 4th dummy is a shooter, the rest are rushers
+  shooterEvery: 4,       // every 4th dummy is a shooter, the rest are rushers...
+  shooterRampWaves: 4,   // ...and one step more shooters every 4 waves (down to every 2nd)
+  rusherSpeedGrowth: 0.04, // rushers get 4% faster each wave...
+  rusherSpeedMax: 1.6,   // ...up to 60% faster
   rusherHp: 40,
   rusherSpeed: 7,
   rusherDamage: 10,
@@ -79,6 +91,10 @@ export const config = {
   mantleSlideSpeed: 11,  // holding Shift as you top out slides you off at least this fast
   mantleSpeedDecay: 8,   // how fast the remembered pre-wall speed fades (m/s per s)
   mantleNeedsJump: 0,    // 0: automatic when airborne and moving into a ledge, 1: press jump at the ledge
+  mantleJumpWindow: 0.4, // jump in the last 40% of a mantle to launch off the top
+  mantleJumpVel: 7,
+  mantleJumpSpeed: 4,    // added to your carried speed (mantleJumpKeep 1) or a floor for it (0)
+  mantleJumpKeep: 1,
 
   // melee (right-click): knockback and stagger for crowd control, light damage
   meleeDamage: 20,
@@ -98,11 +114,22 @@ export const config = {
   fov: 100,
   fovKick: 12,           // extra field of view at top speed
   sensitivity: 0.0022,
+  juiceDip: 1,           // mantle jump feel, each switchable (0 off): camera dip + kick, FOV punch, whoosh
+  juiceFov: 1,
+  juiceSound: 1,
 };
 
-// Gravity and jump presets to compare (buttons in the tuning panel).
+// Presets to compare by playing (buttons in the tuning panel). Measured with bench/variants.mjs and bench/slide_curves.mjs.
 export const presets = {
   Moon: { gravity: 9, jumpVel: 6, doubleJumpVel: 5.5 },     // 2.0 m jump, 1.33 s airtime
   Floaty: { gravity: 14, jumpVel: 7, doubleJumpVel: 6.5 },  // 1.75 m jump, 1.0 s airtime (default)
   Snappy: { gravity: 20, jumpVel: 8.5, doubleJumpVel: 7.5 }, // 1.8 m jump, 0.85 s airtime
+  // dash length (all take 0.2 s; dash + dash-jump from a run: 14.6 / 15.2 / 16.2 m)
+  "Dash 5 m": { dashDistance: 5 }, "Dash 6 m": { dashDistance: 6 }, "Dash 8 m": { dashDistance: 8 },
+  // slide length vs entry speed (0 / 4 / 8 / 18 m/s in: sqrt 3 / 6.5 / 8 / 10.3 m, log 3 / 6.6 / 8 / 9.5 m, 1-exp 3 / 6.1 / 8 / 9.9 m)
+  "Slide sqrt": { slideCurve: 0 }, "Slide log": { slideCurve: 1 }, "Slide 1-exp": { slideCurve: 2 },
+  // mantle jump off a 2 m ledge: apex / landing past the edge / 2→4.5→7 m ledge chain
+  "Mantle Pop": { mantleJumpVel: 9, mantleJumpSpeed: 8, mantleJumpKeep: 0 },    // +2.9 m / 10.2 m / stalls at 4.5 m
+  "Mantle Launch": { mantleJumpVel: 6, mantleJumpSpeed: 13, mantleJumpKeep: 0 }, // +1.3 m / 11.0 m / clears all
+  "Mantle Carry": { mantleJumpVel: 7, mantleJumpSpeed: 4, mantleJumpKeep: 1 },   // +1.7 m / 12.0 m / clears all (default)
 };
