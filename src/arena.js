@@ -30,6 +30,86 @@ export const arena = {
   botSpawns: [[-25, 0, -25], [25, 0, -25], [0, 2, 0], [-25, 0, 25], [25, 3, 18], [-18, 4, -18], [24, 0, 0], [-24, 0, 0]],
 };
 
+// ---------- Pittsburgh gray-box candidates (pick one with ?arena=point|incline|furnace) ----------
+// Rivers are trenches: a base floor at y = BED with land blocks on top. 2 m deep: jump + double jump
+// gets you out even with sloppy timing (3 m needed perfect timing). Mantling (slice 1b) can make them deeper.
+const BED = -2;
+const walls = (hx, hz, h = 12) => [
+  box(-hx - 1, BED, -hz - 1, hx + 1, h, -hz), box(-hx - 1, BED, hz, hx + 1, h, hz + 1),
+  box(-hx - 1, BED, -hz, -hx, h, hz), box(hx, BED, -hz, hx + 1, h, hz),
+];
+
+// The Point: three rivers meet at a triangle of downtown. Bridges are the chokepoints.
+const point = {
+  boxes: [
+    box(-40, BED - 1, -40, 40, BED, 40), ...walls(40, 40),
+    box(-10, BED, -12, 40, 0, 12),  // downtown (the Golden Triangle)
+    box(-25, BED, -6, -10, 0, 6),   // ...narrowing to the tip at the confluence
+    box(-40, BED, 20, 40, 0, 40),   // North Shore (Allegheny river is z 12..20)
+    box(-40, BED, -40, 40, 0, -20), // South Shore (Monongahela river is z -20..-12)
+    box(-2, -0.5, 12, 2, 0, 20), box(8, -0.5, 12, 12, 0, 20), box(18, -0.5, 12, 22, 0, 20), // three identical sister bridges
+    ...[0, 10, 20].flatMap((x) => [ // a gate-shaped tower mid-span on each: two legs beside the deck and a beam overhead
+      box(x - 2.5, BED, 15.5, x - 2, 7, 16.5), box(x + 2, BED, 15.5, x + 2.5, 7, 16.5), box(x - 2.5, 6, 15.5, x + 2.5, 7, 16.5)]),
+    box(-18, -0.5, -20, -12, 0, -12), box(-18, 3.5, -20, -12, 4, -12), // double-decker bridge: lower and upper deck
+    box(-24, 0, -2, -20, 1.2, 2), box(-22.5, 0, -0.5, -21.5, 9, 0.5), // fountain basin and jet at the tip
+    box(24, 0, -8, 32, 14, 0), box(26, 14, -6, 30, 18, -2), // glass castle tower with a spire
+    box(4, 0, 2, 10, 6, 8), box(12, 0, -10, 18, 4, -4), box(-6, 0, -9, 0, 3, -4), // downtown blocks
+    box(-30, 0, 26, -18, 2, 34), box(10, 0, 26, 30, 1.2, 28), // North Shore plaza and cover
+    box(-34, 0, -34, 34, 6, -30),  // South Shore hill shelf
+  ],
+  ramps: [
+    { axis: "z", a0: -30, a1: -20, b0: -18, b1: -12, h0: 6, h1: 4 }, // shelf down to the upper deck
+    { axis: "x", a0: -36, a1: -30, b0: 26, b1: 34, h0: 0, h1: 2 },
+  ],
+  playerSpawn: [28, 0, 6],
+  botSpawns: [[-30, 0, 30], [0, 0, 32], [30, 0, 34], [-30, 0, -26], [0, 0, -25], [25, 0, -25], [-15, 4, -16], [-22, 0, 4]],
+};
+
+// Mount Washington: a 12 m cliff with two inclines (sliding down one is a launch ramp), city steps, and the river below.
+const incline = {
+  boxes: [
+    box(-40, BED - 1, -40, 40, BED, 40), ...walls(40, 40, 16),
+    box(-40, BED, 15, 40, 12, 40),  // the cliff, Grandview overlook on top
+    box(-40, BED, -10, 40, 0, 15),  // South Side riverfront
+    box(-40, BED, -40, 40, 0, -20), // downtown across the river (z -20..-10)
+    box(-4, -0.5, -20, 4, 0, -10), // bridge across
+    box(-12, 0, 5, 2, 5, 9),       // city steps landing
+    box(-35, 12, 24, -28, 14, 31), box(28, 12, 20, 34, 15, 26), box(-16, 12, 30, -10, 13.2, 31), // overlook cover, off the view line
+    box(8, 0, -6, 14, 3, 0), box(-18, 0, -4, -14, 6, 0), box(20, 0, 2, 22, 7, 4), // riverfront buildings
+    box(-30, 0, -34, -20, 8, -26), box(16, 0, -36, 28, 5, -28), box(-4, 0, -32, 4, 2, -26), // downtown
+  ],
+  ramps: [
+    { axis: "z", a0: -5, a1: 15, b0: -26, b1: -22, h0: 0, h1: 12 }, // west incline
+    { axis: "z", a0: -5, a1: 15, b0: 22, b1: 26, h0: 0, h1: 12 },   // east incline
+    { axis: "z", a0: -5, a1: 5, b0: -10, b1: -6, h0: 0, h1: 5 },    // city steps, flight 1
+    { axis: "z", a0: 9, a1: 15, b0: -2, b1: 2, h0: 5, h1: 12 },     // flight 2
+  ],
+  playerSpawn: [0, 0, -3],
+  botSpawns: [[-30, 12, 35], [0, 12, 36], [30, 12, 35], [-30, 0, -36], [20, 0, -24], [-32, 0, 0], [32, 0, 6], [0, 0, -38]],
+};
+
+// Carrie Furnaces: two blast-furnace towers, catwalks between them, and an ore-bridge crane spanning the yard.
+const furnace = {
+  boxes: [
+    box(-40, -1, -30, 40, 0, 30), ...walls(40, 30, 20),
+    box(-16, 0, -4, -8, 22, 4), box(8, 0, -4, 16, 22, 4), // the two furnaces
+    box(-22, 0, 6, -18, 16, 10), box(-22, 0, -10, -18, 16, -6), box(18, 0, 6, 22, 16, 10), box(18, 0, -10, 22, 16, -6), // hot stoves
+    box(-8, 6, -1, 8, 6.5, 1),     // catwalk between the furnaces
+    box(-20, 12, -12, 20, 12.5, -10), // high catwalk
+    box(-35, 0, 18, -33, 15, 22), box(33, 0, 18, 35, 15, 22), box(-35, 15, 18, 35, 16, 22), // ore-bridge crane: legs and beam
+    box(-6, 0, -24, 6, 4, -16), box(-32, 0, -6, -26, 3, 6), box(22, 0, -28, 27, 2.5, -22), // sheds and ore piles
+  ],
+  ramps: [
+    { axis: "z", a0: -13, a1: -1, b0: -2, b1: 2, h0: 0, h1: 6.5 }, // stairs up to the catwalk between the furnaces
+    { axis: "z", a0: -24, a1: 18, b0: 28, b1: 32, h0: 0, h1: 16 }, // long ramp up to the crane beam
+    { axis: "x", a0: 20, a1: 34, b0: -14, b1: -10, h0: 12, h1: 0 }, // from the high catwalk back down
+  ],
+  playerSpawn: [0, 0, 25],
+  botSpawns: [[-30, 0, -25], [30, 0, -25], [0, 6.5, 0], [0, 12.5, -11], [-25, 0, 25], [25, 0, 25], [0, 16, 20], [-36, 0, 0]],
+};
+
+export const arenas = { graybox: arena, point, incline, furnace };
+
 // Height of a ramp's surface at (x, z), or null when the point is outside its footprint.
 export function rampHeight(r, x, z) {
   const a = r.axis === "x" ? x : z, b = r.axis === "x" ? z : x;

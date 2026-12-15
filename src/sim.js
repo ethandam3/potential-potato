@@ -289,6 +289,8 @@ function moveBody(g, b, dt) {
     if (axis === 0) b.x += v * dt; else b.z += v * dt;
     for (const box of g.arena.boxes) {
       if (!overlaps(b, box)) continue;
+      const lift = box.max[1] - b.y;
+      if (lift > 0 && lift <= STEP_UP && headroom(g, b, box.max[1])) { b.y = box.max[1]; continue; } // step up a low lip (ramp top, curb)
       const edge = v > 0 ? box.min[axis] - b.r - 1e-4 : box.max[axis] + b.r + 1e-4;
       if (axis === 0) { b.x = edge; b.vx = 0; } else { b.z = edge; b.vz = 0; }
       b.blocked = true;
@@ -321,6 +323,14 @@ function moveBody(g, b, dt) {
     const gy = groundBelow(g, b);
     if (b.y - gy <= SNAP_DOWN) { b.y = gy; b.vy = 0; b.grounded = true; }
   }
+}
+
+function headroom(g, b, y) {
+  const was = b.y;
+  b.y = y;
+  const clear = g.arena.boxes.every((box) => !overlaps(b, box));
+  b.y = was;
+  return clear;
 }
 
 const overlaps = (b, box) =>

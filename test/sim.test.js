@@ -126,6 +126,14 @@ test("walls stop you even at high speed", () => {
   assert.ok(g.player.x <= 10 - g.player.r && g.player.x > 9, `x = ${g.player.x}`);
 });
 
+test("you step up a low lip, but a waist-high wall still blocks you", () => {
+  const lip = { ...flat, boxes: [flat.boxes[0], box(-1, 0, -5, 1, 0.4, -4), box(-1, 0, -15, 1, 1.2, -14)] };
+  const g = game({}, lip);
+  run(g, 5);
+  run(g, 120, { fwd: 1 }); // walk -z: over the 0.4 m lip, then into the 1.2 m wall
+  assert.ok(g.player.z < -5 && g.player.z > -14, `z = ${g.player.z}`);
+});
+
 test("air-dash once per airtime", () => {
   const g = game(), p = g.player;
   run(g, 5);

@@ -15,4 +15,6 @@ A low-gravity, low-poly arena shooter that runs in your browser. Slice 1: graybo
 
 Bunny hop: jump again the moment you land to keep your speed. Hold A or D in the air and turn the mouse the same way to build speed.
 
+Pittsburgh gray-box arenas: add `?arena=incline`, `?arena=point` or `?arena=furnace` to the link.
+
 Run locally: `python3 -m http.server 8000`, then open http://localhost:8000. Tests: `npm test`.
