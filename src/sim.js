@@ -22,6 +22,7 @@ export function resetRun(g) {
     yaw: 0, pitch: 0, recoil: 0, coyote: 0, jumpBuf: 0, airJumps: c.airJumps,
     dashReady: true, dashCd: 0, sliding: false, slideCd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
+    meleeCd: 0, mantleT: 0, recentSpeed: 0,
   };
   g.kills = 0;
   g.bots = [];
@@ -58,7 +59,7 @@ function stepWaves(g, dt) {
 
 export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : EYE);
 
-// input: { fwd, side (−1..1), jumpPressed, shiftHeld, shiftPressed, fire, reloadPressed, yaw, pitch }
+// input: { fwd, side (−1..1), jumpPressed, shiftHeld, shiftPressed, fire, reloadPressed, meleePressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
   if (g.cfg.waveMode) stepWaves(g, dt);
@@ -77,8 +78,16 @@ function stepPlayer(g, inp, dt) {
   p.jumpBuf = Math.max(0, p.jumpBuf - dt);
   p.dashCd = Math.max(0, p.dashCd - dt);
   p.slideCd = Math.max(0, p.slideCd - dt);
+  p.meleeCd = Math.max(0, p.meleeCd - dt);
+  // speed from just before you hit a wall, so a mantle can hand it back to you
+  p.recentSpeed = Math.max(Math.hypot(p.vx, p.vz), p.recentSpeed - c.mantleSpeedDecay * dt);
 
   const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); // forward on the ground plane
+  if (inp.meleePressed && p.meleeCd <= 0) melee(g, p, fx, fz);
+  if (p.mantleT > 0 || tryMantle(g, p, inp, fx, fz)) {
+    stepMantle(g, p, inp, fx, fz, dt);
+    return stepGun(g, inp, dt);
+  }
   let wx = fx * inp.fwd + Math.cos(p.yaw) * inp.side, wz = fz * inp.fwd - Math.sin(p.yaw) * inp.side;
   const wl = Math.hypot(wx, wz);
   if (wl > 0) { wx /= wl; wz /= wl; }
@@ -151,6 +160,80 @@ function stepPlayer(g, inp, dt) {
   stepGun(g, inp, dt);
 }
 
+// ---------- mantle ----------
+// Moving into a ledge 0.6-2.2 m above your feet pulls you up onto it (automatically while airborne,
+// or on a jump press when mantleNeedsJump is 1). You keep your speed; holding Shift as you top out
+// drops you straight into a slide (mantle slide).
+function tryMantle(g, p, inp, fx, fz) {
+  const c = g.cfg;
+  const wants = c.mantleNeedsJump >= 0.5 ? inp.jumpPressed : !p.grounded;
+  if (!wants || inp.fwd <= 0) return false;
+  const reach = p.r + 0.5, tx = p.x + fx * reach, tz = p.z + fz * reach;
+  const top = groundBelow(g, { x: tx, z: tz, r: 0.05, y: p.y + c.mantleReach });
+  const lift = top - p.y;
+  if (lift <= STEP_UP || lift > c.mantleReach) return false;
+  if (!headroom(g, { x: tx, z: tz, r: p.r, h: p.h, y: 0 }, top)) return false;
+  Object.assign(p, { mantleT: c.mantleTime, mantleFrom: [p.x, p.y, p.z], mantleTo: [tx, top, tz], mantleSpeed: p.recentSpeed, sliding: false });
+  g.events.push({ type: "mantle" });
+  return true;
+}
+
+function stepMantle(g, p, inp, fx, fz, dt) {
+  const c = g.cfg, [x0, y0, z0] = p.mantleFrom, [x1, y1, z1] = p.mantleTo;
+  p.mantleT -= dt;
+  const t = 1 - Math.max(0, p.mantleT) / c.mantleTime, up = 1 - (1 - t) ** 2, over = t * t; // up first, then over the edge
+  p.x = x0 + (x1 - x0) * over;
+  p.y = y0 + (y1 - y0) * up;
+  p.z = z0 + (z1 - z0) * over;
+  p.vx = p.vz = p.vy = 0;
+  p.grounded = false;
+  if (p.mantleT > 0) return;
+  let s = p.mantleSpeed;
+  if (inp.shiftHeld) {
+    s = Math.max(s, c.mantleSlideSpeed);
+    p.sliding = true;
+    g.events.push({ type: "mantleSlide" });
+  }
+  p.vx = fx * s;
+  p.vz = fz * s;
+  p.grounded = true;
+  p.airJumps = c.airJumps;
+  p.dashReady = true;
+}
+
+// ---------- melee (right-click) ----------
+// A short lunge and a wide swipe: knocks back, staggers and chips everything in front of you. Made for swarms.
+function melee(g, p, fx, fz) {
+  const c = g.cfg, eye = p.y + eyeHeight(p);
+  p.meleeCd = c.meleeCooldown;
+  p.vx += fx * c.meleeLunge;
+  p.vz += fz * c.meleeLunge;
+  let hits = 0;
+  for (const b of g.bots) {
+    if (b.dead) continue;
+    const dx = b.x - p.x, dz = b.z - p.z, flat = Math.hypot(dx, dz) || 1, dy = b.y + BODY_H / 2 - eye;
+    if (Math.hypot(flat, dy) > c.meleeRange || Math.abs(dy) > BODY_H || (dx * fx + dz * fz) / flat < c.meleeCone) continue;
+    hits++;
+    Object.assign(b, { vx: (dx / flat) * c.meleeKnockback, vz: (dz / flat) * c.meleeKnockback, vy: c.meleeLift, grounded: false, stunT: c.meleeStun });
+    damageBot(g, b, c.meleeDamage);
+  }
+  g.events.push({ type: "melee", hits });
+}
+
+function damageBot(g, b, dmg) {
+  const c = g.cfg;
+  b.hp -= dmg;
+  const kill = b.hp <= 0;
+  if (kill) {
+    b.dead = true;
+    b.respawnT = c.botRespawn;
+    g.kills++;
+    if (c.waveMode && ++g.waveKilled === g.waveTotal) g.events.push({ type: "waveClear", wave: g.wave });
+  }
+  g.hitstop = Math.max(g.hitstop, kill ? c.hitstopKill : c.hitstopHit);
+  g.events.push({ type: "hit", kill });
+}
+
 function friction(p, f, stopSpeed, dt) {
   const s = Math.hypot(p.vx, p.vz);
   if (s < 1e-4) return;
@@ -221,18 +304,7 @@ function stepGun(g, inp, dt) {
   p.recoil += c.recoilKick;
   const to = t === Infinity ? 200 : t;
   g.events.push({ type: "shot", to: [ox + dx * to, oy + dy * to, oz + dz * to], hit: hitBot ? "bot" : t < Infinity ? "world" : null });
-  if (hitBot) {
-    hitBot.hp -= c.damage;
-    const kill = hitBot.hp <= 0;
-    if (kill) {
-      hitBot.dead = true;
-      hitBot.respawnT = c.botRespawn;
-      g.kills++;
-      if (c.waveMode && ++g.waveKilled === g.waveTotal) g.events.push({ type: "waveClear", wave: g.wave });
-    }
-    g.hitstop = Math.max(g.hitstop, kill ? c.hitstopKill : c.hitstopHit);
-    g.events.push({ type: "hit", kill });
-  }
+  if (hitBot) damageBot(g, hitBot, c.damage);
 }
 
 // ---------- bots ----------
@@ -242,7 +314,7 @@ function spawnBot(g, b, kind) {
   const far = [...g.arena.botSpawns].sort((s, t) => Math.hypot(t[0] - p.x, t[2] - p.z) - Math.hypot(s[0] - p.x, s[2] - p.z)).slice(0, 3);
   const [x, y, z] = far[Math.floor(Math.random() * far.length)], jitter = () => (Math.random() - 0.5) * 3; // a swarm shouldn't stack on one spot
   return Object.assign(b, {
-    x: x + jitter(), y, z: z + jitter(), vx: 0, vy: 0, vz: 0, r: BOT_R, h: BODY_H, grounded: false, kind, hitCd: 0,
+    x: x + jitter(), y, z: z + jitter(), vx: 0, vy: 0, vz: 0, r: BOT_R, h: BODY_H, grounded: false, kind, hitCd: 0, stunT: 0,
     hp: kind === "rusher" ? c.rusherHp : c.botHp, dead: false, respawnT: 0, fireCd: 0.5 + Math.random(),
     strafe: Math.random() < 0.5 ? -1 : 1, strafeT: 1, blocked: false,
   });
@@ -255,6 +327,12 @@ function stepBot(g, b, dt) {
     b.respawnT -= dt;
     if (b.respawnT <= 0) spawnBot(g, b, b.kind);
     return;
+  }
+  if (b.stunT > 0) { // knocked back by a melee: fly, land, skid, do nothing else
+    b.stunT -= dt;
+    if (b.grounded) { b.vx *= 1 - Math.min(1, 6 * dt); b.vz *= 1 - Math.min(1, 6 * dt); }
+    b.vy -= c.gravity * dt;
+    return moveBody(g, b, dt);
   }
   const dx = p.x - b.x, dz = p.z - b.z, dist = Math.hypot(dx, dz) || 1, tx = dx / dist, tz = dz / dist;
   if (b.kind === "rusher") return stepRusher(g, b, tx, tz, dist, dt);

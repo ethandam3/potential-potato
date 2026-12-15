@@ -14,7 +14,7 @@ Browser 3D low-poly roguelite arena shooter set in an over-the-top, exaggerated 
 ## Decisions (from /grill-me, Dec 2026)
 - First-person. Single-player only, no multiplayer plans. Desktop keyboard + mouse only (pointer lock).
 - Moves: run, jump, double jump, air-dash, slide, Quake-style bunny hop (air-strafing builds speed, soft speed cap).
-- Controls: WASD, Space jump/double jump, Shift = slide on the ground / dash in the air (never Ctrl: Ctrl+W closes the tab), mouse aim + fire, R reload/restart, T tuning panel.
+- Controls: WASD, Space jump/double jump, Shift = slide on the ground / dash in the air (never Ctrl: Ctrl+W closes the tab), mouse aim + left-click fire, right-click melee, R reload/restart, T tuning panel.
 - One auto rifle (hitscan). Bots fire visible projectiles you can dodge.
 - One medium graybox arena with ramps, platforms, pillars. Art style and palette only after movement feels right.
 - 100 HP, no regen, instant restart.
@@ -59,8 +59,9 @@ Browser 3D low-poly roguelite arena shooter set in an over-the-top, exaggerated 
 
 ## Demo plan (current)
 1. Swarm waves + wave progress bar + win screen on Incline: done (Dec 2026).
-2. Bullet time + stamina bar.
-3. Wall jump + mantle.
+2. Melee + mantle + mantle slide: done (Dec 2026). Melee = lunge + cone swipe, knockback + stagger + 20 dmg (2 hits kill a rusher). Mantle is automatic (airborne + holding W into a ledge 0.6-2.2 m up); hold Shift as you top out to mantle-slide at 11+ m/s. Chosen over press-jump-to-mantle after a scripted run over Incline ledges: same times on 1.2-3 m ledges, but press-jump failed the 5 m block (double jump then mantle) because the jump was already spent. `mantleNeedsJump: 1` in the T panel to try it anyway.
+3. Bullet time + stamina bar.
+4. Wall jump.
 
 ## Slices (full game, after the demo)
 1. Graybox feel prototype: done (Dec 2026), waiting for playtest and tuning. Pittsburgh gray-box arenas added for comparison.

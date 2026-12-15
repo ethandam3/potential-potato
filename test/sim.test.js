@@ -134,6 +134,74 @@ test("you step up a low lip, but a waist-high wall still blocks you", () => {
   assert.ok(g.player.z < -5 && g.player.z > -14, `z = ${g.player.z}`);
 });
 
+// a ledge 1.5 m tall and a wall 6 m tall, both 3 m north of the spawn, facing -z
+const ledges = (h) => ({ ...flat, boxes: [flat.boxes[0], box(-3, 0, -10, 3, h, -3)] });
+// run north and jump once, when you're up against the ledge (jump earlier and you just clear it)
+const atWall = (p) => p.grounded && p.z < -2.5 && p.z > -2.7;
+function jumpInto(g) {
+  run(g, 5);
+  run(g, 240, (i, p) => ({ fwd: 1, jumpPressed: atWall(p) }));
+}
+
+test("mantle: jumping into a ledge pulls you onto it, keeping your speed", () => {
+  for (const h of [1.5, 3]) { // 3 m needs the jump's height first
+    const g = game({}, ledges(h));
+    let entry = 0, mantled = false;
+    run(g, 5);
+    run(g, 120, (i, p) => {
+      if (p.mantleT > 0 && !mantled) { mantled = true; entry = p.mantleSpeed; }
+      return { fwd: 1, jumpPressed: atWall(p) };
+    });
+    assert.ok(mantled, `never mantled a ${h} m ledge`);
+    assert.ok(Math.abs(g.player.y - h) < 0.01 && g.player.z < -3, `ended at y ${g.player.y.toFixed(2)}, z ${g.player.z.toFixed(2)}`);
+    assert.ok(entry > config.runSpeed * 0.8, `kept only ${entry.toFixed(1)} m/s into the mantle`);
+  }
+});
+
+test("no mantle onto a wall out of reach", () => {
+  const g = game({}, ledges(6));
+  jumpInto(g);
+  assert.ok(g.player.z > -3, "climbed a 6 m wall");
+});
+
+test("mantle slide: holding Shift as you top out slides you off fast", () => {
+  const g = game({}, ledges(1.5));
+  let slid = false;
+  run(g, 5);
+  run(g, 150, (i, p) => {
+    if (p.sliding && p.y > 1.4 && Math.hypot(p.vx, p.vz) >= config.mantleSlideSpeed * 0.95) slid = true;
+    return { fwd: 1, jumpPressed: atWall(p), shiftHeld: true };
+  });
+  assert.ok(slid, "never slid off the mantle");
+});
+
+test("melee knocks back and staggers what's in front, not what's behind", () => {
+  const g = game({ botCount: 2, botSpeed: 0, botFireRate: 0.001 }), p = g.player;
+  run(g, 10);
+  const [front, back] = g.bots;
+  Object.assign(front, { x: 0, y: 0, z: -2, vx: 0, vz: 0 });
+  Object.assign(back, { x: 0, y: 0, z: 2, vx: 0, vz: 0 });
+  run(g, 1, { meleePressed: true });
+  assert.ok(front.vz < -config.meleeKnockback * 0.9 && front.stunT > 0, "front bot not knocked back");
+  assert.equal(front.hp, config.botHp - config.meleeDamage);
+  assert.equal(back.hp, config.botHp, "hit the bot behind you");
+  run(g, 1, { meleePressed: true });
+  assert.equal(front.hp, config.botHp - config.meleeDamage, "melee ignored its cooldown");
+  assert.ok(p.meleeCd > 0);
+});
+
+test("two melees kill a rusher", () => {
+  const g = game({ waveMode: true, firstWaveDelay: 0, shooterEvery: 99, rusherSpeed: 0, rusherDamage: 0 });
+  run(g, 30);
+  const r = g.bots.find((b) => !b.dead);
+  Object.assign(r, { x: 0, y: 0, z: -1.5 });
+  run(g, 1, { meleePressed: true });
+  Object.assign(r, { x: 0, y: 0, z: -1.5, vx: 0, vy: 0, vz: 0 });
+  run(g, Math.ceil(config.meleeCooldown * 120) + 1);
+  run(g, 1, { meleePressed: true });
+  assert.equal(r.dead, true);
+});
+
 test("air-dash once per airtime", () => {
   const g = game(), p = g.player;
   run(g, 5);

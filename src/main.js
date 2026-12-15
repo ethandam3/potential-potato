@@ -124,7 +124,7 @@ const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v; };
 
 // ---------- input ----------
-const keys = new Set(), edges = { jump: false, shift: false, reload: false };
+const keys = new Set(), edges = { jump: false, shift: false, reload: false, melee: false };
 let yaw = 0, pitch = 0, firing = false, started = false;
 const locked = () => testMode || document.pointerLockElement === canvas;
 const lock = () => { if (!testMode) canvas.requestPointerLock()?.catch?.(() => {}); };
@@ -145,7 +145,12 @@ addEventListener("mousemove", (e) => {
   yaw -= e.movementX * config.sensitivity;
   pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * config.sensitivity));
 });
-addEventListener("mousedown", (e) => { if (e.button === 0 && started && locked()) firing = true; });
+addEventListener("mousedown", (e) => {
+  if (!started || !locked()) return;
+  if (e.button === 0) firing = true;
+  if (e.button === 2) edges.melee = true;
+});
+addEventListener("contextmenu", (e) => e.preventDefault()); // right-click is melee, not the browser menu
 addEventListener("mouseup", (e) => { if (e.button === 0) firing = false; });
 $("start").addEventListener("click", () => { started = true; $("start").classList.add("hidden"); lock(); });
 $("pause").addEventListener("click", lock);
@@ -160,7 +165,7 @@ const readInput = () => ({
   fwd: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
   side: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
   jumpPressed: edges.jump, shiftHeld: shiftHeld(), shiftPressed: edges.shift,
-  fire: firing, reloadPressed: edges.reload, yaw, pitch,
+  fire: firing, reloadPressed: edges.reload, meleePressed: edges.melee, yaw, pitch,
 });
 
 function restart() {
@@ -179,7 +184,7 @@ const savePrev = () => {
   for (const b of g.bots) { b.px = b.x; b.py = b.y; b.pz = b.z; }
 };
 savePrev();
-let shake = 0, hitT = 0, hurtT = 0, flashT = 0, kick = 0, fovNow = config.fov, eyeNow = 1.6;
+let shake = 0, hitT = 0, hurtT = 0, flashT = 0, kick = 0, swing = 0, fovNow = config.fov, eyeNow = 1.6;
 const frameMs = [];
 let perfT = 0;
 
@@ -195,7 +200,7 @@ function frame(now) {
       while (acc >= STEP) {
         savePrev();
         step(g, readInput(), STEP);
-        edges.jump = edges.shift = edges.reload = false;
+        edges.jump = edges.shift = edges.reload = edges.melee = false;
         acc -= STEP;
       }
     }
@@ -233,6 +238,8 @@ function handleEvents() {
       $("won").classList.remove("hidden");
       firing = false;
     } else if (e.type === "dash") fovNow += 8;
+    else if (e.type === "melee") { swing = 1; if (e.hits) shake += 0.06; }
+    else if (e.type === "mantleSlide") fovNow += 5;
     else if (e.type === "reset") savePrev();
   }
   g.events.length = 0;
@@ -256,8 +263,9 @@ function render(alpha, dt) {
   }
 
   kick *= Math.exp(-18 * dt);
-  gun.position.set(GUN_REST.x, GUN_REST.y, GUN_REST.z + kick * 0.06);
-  gun.rotation.x = p.reloadT > 0 ? -0.9 : kick * 0.08;
+  swing = Math.max(0, swing - dt * 5); // melee: the rifle swipes across the screen
+  gun.position.set(GUN_REST.x - Math.sin(swing * Math.PI) * 0.25, GUN_REST.y, GUN_REST.z + kick * 0.06);
+  gun.rotation.set(p.reloadT > 0 ? -0.9 : kick * 0.08, Math.sin(swing * Math.PI) * 0.9, 0);
   flashT -= dt;
   flash.visible = flashT > 0;
 
@@ -335,7 +343,7 @@ function buildPanel() {
   for (const key of Object.keys(config)) {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
-    const step = ["airJumps", "magSize", "botCount", "waveCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery"].includes(key) ? 1 : max / 300; // counts stay whole
+    const step = ["airJumps", "magSize", "botCount", "waveCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "mantleNeedsJump"].includes(key) ? 1 : max / 300; // counts stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");
     input.oninput = () => { config[key] = +input.value; out.textContent = +(+input.value).toFixed(3); };

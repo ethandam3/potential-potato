@@ -73,6 +73,23 @@ export const config = {
   rusherReach: 1.3,
   rusherHitCooldown: 0.8,
 
+  // mantle: pull up onto ledges 0.6-2.2 m above your feet
+  mantleReach: 2.2,
+  mantleTime: 0.3,
+  mantleSlideSpeed: 11,  // holding Shift as you top out slides you off at least this fast
+  mantleSpeedDecay: 8,   // how fast the remembered pre-wall speed fades (m/s per s)
+  mantleNeedsJump: 0,    // 0: automatic when airborne and moving into a ledge, 1: press jump at the ledge
+
+  // melee (right-click): knockback and stagger for crowd control, light damage
+  meleeDamage: 20,
+  meleeRange: 2.6,
+  meleeCone: 0.5,        // cosine of the half-angle: 0.5 = 60° each side
+  meleeKnockback: 14,
+  meleeLift: 4,
+  meleeStun: 0.6,
+  meleeLunge: 4,
+  meleeCooldown: 0.45,
+
   // feel and camera
   hitstopHit: 0.015,
   hitstopKill: 0.06,
