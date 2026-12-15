@@ -105,6 +105,11 @@ const part = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeome
 part(0.09, 0.11, 0.5, 0, 0, 0);
 part(0.04, 0.04, 0.25, 0, 0.02, -0.36);
 part(0.06, 0.16, 0.08, 0, -0.12, -0.04);
+// wall-jump dust: one ring, reused, that grows and fades where you kicked off
+const dust = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.45, 20), new THREE.MeshBasicMaterial({ color: 0xc8b28a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+dust.visible = false;
+scene.add(dust);
+let dustT = 0;
 const flash = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
 flash.position.set(0, 0.02, -0.52);
 gun.add(flash);
@@ -133,16 +138,17 @@ function sound(kind) {
     gain.gain.setValueAtTime(0.6, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
     o.connect(gain); o.start(t); o.stop(t + 0.9);
-  } else {
-    const n = audio.createBufferSource(), f = audio.createBiquadFilter(), len = audio.sampleRate * 0.3;
+  } else { // noise: a rising whoosh, or a short scuff off a wall
+    const scuff = kind === "scuff", dur = scuff ? 0.1 : 0.3;
+    const n = audio.createBufferSource(), f = audio.createBiquadFilter(), len = audio.sampleRate * dur;
     n.buffer = audio.createBuffer(1, len, audio.sampleRate);
     const d = n.buffer.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    f.type = "bandpass"; f.Q.value = 1.5;
-    f.frequency.setValueAtTime(400, t);
-    f.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
-    gain.gain.setValueAtTime(0.35, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    f.type = scuff ? "lowpass" : "bandpass"; f.Q.value = 1.5;
+    f.frequency.setValueAtTime(scuff ? 900 : 400, t);
+    if (!scuff) f.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
+    gain.gain.setValueAtTime(scuff ? 0.3 : 0.35, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     n.connect(f).connect(gain); n.start(t);
   }
 }
@@ -191,11 +197,10 @@ document.addEventListener("pointerlockchange", () => {
   if (!locked()) firing = false;
 });
 
-const shiftHeld = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
 const readInput = () => ({
   fwd: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
   side: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
-  jumpPressed: edges.jump, shiftHeld: shiftHeld(), shiftPressed: edges.shift,
+  jumpPressed: edges.jump, dashPressed: edges.shift, crouchHeld: keys.has("KeyC"),
   fire: firing, reloadPressed: edges.reload, meleePressed: edges.melee, yaw, pitch,
 });
 
@@ -269,6 +274,7 @@ function handleEvents() {
     } else if (e.type === "waveStart") { pulseT = 1; sound("thump"); } // no number: you just feel the next one coming
     else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; }
     else if (e.type === "dashJump") fovNow += 6;
+    else if (e.type === "wallJump") { dust.position.set(e.x, e.y, e.z); dust.lookAt(camera.position); dustT = 0.35; sound("scuff"); }
     else if (e.type === "mantleJump") {
       if (config.juiceDip) dipT = 0.25;
       if (config.juiceFov) fovNow += 12;
@@ -305,6 +311,9 @@ function render(alpha, dt) {
   gun.rotation.set(p.reloadT > 0 ? -0.9 : kick * 0.08, Math.sin(swing * Math.PI) * 0.9, 0);
   flashT -= dt;
   flash.visible = flashT > 0;
+  dustT -= dt;
+  dust.visible = dustT > 0;
+  if (dust.visible) { dust.material.opacity = dustT / 0.35; dust.scale.setScalar(1 + (0.35 - dustT) * 6); }
 
   g.bots.forEach((b, i) => {
     const m = botMesh(i);
@@ -383,7 +392,7 @@ function buildPanel() {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
     const whole = ["airJumps", "magSize", "botCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "shooterRampWaves",
-      "staminaMax", "slideCurve", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
+      "staminaMax", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
     const step = whole.includes(key) ? 1 : max / 300; // counts and switches stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");

@@ -10,7 +10,7 @@ const flat = {
   boxes: [box(-50, -1, -50, 50, 0, 50), box(10, 0, -50, 11, 8, 50), box(-20, 0, -5, -15, 2, 5)], // floor, wall at x=10, platform 2 m tall
   ramps: [], playerSpawn: [0, 0, 0], botSpawns: [[0, 0, -4]],
 };
-const idle = { fwd: 0, side: 0, jumpPressed: false, shiftHeld: false, shiftPressed: false, fire: false, reloadPressed: false, meleePressed: false, yaw: 0, pitch: 0 };
+const idle = { fwd: 0, side: 0, jumpPressed: false, crouchHeld: false, dashPressed: false, fire: false, reloadPressed: false, meleePressed: false, yaw: 0, pitch: 0 };
 const game = (over = {}, ar = flat) => createGame({ ...config, botCount: 0, waveMode: false, ...over }, ar);
 function run(g, n, inp = {}) {
   for (let i = 0; i < n; i++) {
@@ -98,18 +98,18 @@ test("slide length grows with entry speed, with diminishing returns (all three c
   }
 });
 
-// stand still, hold Shift (crouch), tap W with Shift still held: a slide from 0 m/s
-const crouchSlide = (g, yaw = 0) => { run(g, 3, { shiftHeld: true, shiftPressed: true, yaw }); run(g, 1, { shiftHeld: true, fwd: 1, yaw }); };
+// stand still, hold C (crouch), tap W with C still held: a slide from 0 m/s
+const crouchSlide = (g, yaw = 0) => { run(g, 3, { crouchHeld: true, yaw }); run(g, 1, { crouchHeld: true, fwd: 1, yaw }); };
 const slideLength = (g) => {
   const p = g.player, z0 = p.z;
-  for (let i = 0; i < 600 && (p.sliding || i === 0); i++) run(g, 1, { shiftHeld: true, fwd: 1 });
+  for (let i = 0; i < 600 && (p.sliding || i === 0); i++) run(g, 1, { crouchHeld: true, fwd: 1 });
   return z0 - p.z;
 };
 
-test("crouch: Shift standing still crouches (no dash), with a shorter hitbox and lower eyes", () => {
+test("crouch: holding C crouches (no dash, no stamina), with a shorter hitbox and lower eyes", () => {
   const g = game(), p = g.player;
   run(g, 5);
-  run(g, 3, { shiftHeld: true, shiftPressed: true });
+  run(g, 3, { crouchHeld: true });
   assert.equal(p.crouched, true);
   assert.ok(p.h < 1.5 && eyeHeight(p) < 1.2, `h ${p.h}`);
   assert.equal(p.stamina, config.staminaMax, "crouching spent stamina");
@@ -128,9 +128,9 @@ test("slide: crouch + tap W gives the short slide, a full run the long one", () 
   run(g3, 5);
   run(g3, 180, { fwd: 1 });
   run(g3, 1, { fwd: 1, jumpPressed: true });
-  while (!g3.player.grounded) run(g3, 1, { fwd: 1, shiftHeld: true });
-  run(g3, 1, { fwd: 1, shiftHeld: true });
-  assert.equal(g3.player.sliding, true, "landing fast with Shift held didn't slide");
+  while (!g3.player.grounded) run(g3, 1, { fwd: 1, crouchHeld: true });
+  run(g3, 1, { fwd: 1, crouchHeld: true });
+  assert.equal(g3.player.sliding, true, "landing fast with C held didn't slide");
   const long = slideLength(g3);
   assert.ok(Math.abs(short - config.slideDistMin) < 0.6, `crouch slide ${short.toFixed(2)} m, want ~${config.slideDistMin}`);
   assert.ok(long > short * 1.8, `run slide ${long.toFixed(2)} m vs crouch slide ${short.toFixed(2)} m`);
@@ -142,7 +142,7 @@ test("sliding down a ramp is faster than sliding on flat ground", () => {
     const g = game({}, ar);
     run(g, 3);
     crouchSlide(g, -Math.PI / 2);
-    run(g, 60, { shiftHeld: true, fwd: 1, yaw: -Math.PI / 2 });
+    run(g, 60, { crouchHeld: true, fwd: 1, yaw: -Math.PI / 2 });
     return g.player;
   };
   const down = slideFrom(ramp), level = slideFrom({ ...flat, playerSpawn: [1, 0, 0] });
@@ -154,23 +154,23 @@ test("dash: a 6 m burst that costs 1 stamina and never slows you down", () => {
   const g = game(), p = g.player;
   run(g, 5);
   const z0 = p.z;
-  run(g, 1, { fwd: 1, shiftHeld: true, shiftPressed: true });
+  run(g, 1, { fwd: 1, dashPressed: true });
   run(g, Math.round(config.dashTime * 120) - 1, { fwd: 1 });
   assert.ok(Math.abs(z0 - p.z - config.dashDistance) < 0.3, `dashed ${(z0 - p.z).toFixed(2)} m`);
   assert.ok(Math.abs(p.stamina - (config.staminaMax - 1)) < 0.05, `stamina ${p.stamina}`);
   const fast = game(), q = fast.player;
   run(fast, 5);
   q.vz = -40; q.grounded = true;
-  run(fast, 1, { fwd: 1, shiftPressed: true });
+  run(fast, 1, { fwd: 1, dashPressed: true });
   assert.ok(speed(q) >= 39, `dash slowed you to ${speed(q).toFixed(1)}`);
 });
 
 test("stamina: three dashes, then none until it refills", () => {
   const g = game(), p = g.player;
   run(g, 5);
-  for (let k = 0; k < 4; k++) run(g, Math.round(config.dashTime * 120) + 2, (i) => ({ fwd: 1, shiftPressed: i === 0 }));
+  for (let k = 0; k < 4; k++) run(g, Math.round(config.dashTime * 120) + 2, (i) => ({ fwd: 1, dashPressed: i === 0 }));
   assert.ok(p.stamina < 1, `stamina ${p.stamina}`);
-  run(g, 1, { fwd: 1, shiftPressed: true });
+  run(g, 1, { fwd: 1, dashPressed: true });
   assert.ok(p.dashT <= 0, "dashed with no stamina");
 });
 
@@ -180,7 +180,7 @@ test("dash-jump: jumping during a ground dash goes farther than a plain jump, fo
     run(g, 5);
     run(g, 180, { fwd: 1 });
     const z0 = p.z;
-    if (useDash) { run(g, 6, (i) => ({ fwd: 1, shiftPressed: i === 0 })); assert.equal(p.jumpCue, true, "no blue cue during the dash"); }
+    if (useDash) { run(g, 6, (i) => ({ fwd: 1, dashPressed: i === 0 })); assert.equal(p.jumpCue, true, "no blue cue during the dash"); }
     run(g, 1, { fwd: 1, jumpPressed: true });
     run(g, 2, { fwd: 1 });
     while (!p.grounded) run(g, 1, { fwd: 1 });
@@ -195,7 +195,7 @@ test("down-dash: an air dash aimed at the floor slams you down", () => {
   const g = game(), p = g.player;
   run(g, 5);
   run(g, 30, (i) => ({ jumpPressed: i === 0 }));
-  run(g, 1, { shiftPressed: true, pitch: -1.2 });
+  run(g, 1, { dashPressed: true, pitch: -1.2 });
   assert.ok(p.vy < -20, `vy ${p.vy.toFixed(1)}`);
 });
 
@@ -228,13 +228,13 @@ test("no mantle onto a wall out of reach", () => {
   assert.ok(g.player.z > -3, "climbed a 6 m wall");
 });
 
-test("mantle slide: holding Shift as you top out slides you off fast", () => {
+test("mantle slide: holding C as you top out slides you off fast", () => {
   const g = game({}, ledges(1.5));
   let slid = false;
   run(g, 5);
   run(g, 150, (i, p) => {
     if (p.sliding && p.y > 1.4 && Math.hypot(p.vx, p.vz) >= config.mantleSlideSpeed * 0.95) slid = true;
-    return { fwd: 1, jumpPressed: atWall(p), shiftHeld: p.mantleT > 0 || p.sliding };
+    return { fwd: 1, jumpPressed: atWall(p), crouchHeld: p.mantleT > 0 || p.sliding };
   });
   assert.ok(slid, "never slid off the mantle");
 });
@@ -270,10 +270,10 @@ test("air-dash once per airtime", () => {
   const g = game(), p = g.player;
   run(g, 5);
   run(g, 10, (i) => ({ jumpPressed: i === 0 }));
-  run(g, 1, { shiftPressed: true });
+  run(g, 1, { dashPressed: true });
   assert.ok(p.dashT > 0, "no air dash");
   run(g, Math.round(config.dashTime * 120) + 2);
-  run(g, 1, { shiftPressed: true });
+  run(g, 1, { dashPressed: true });
   assert.ok(p.dashT <= 0, "dashed twice in one jump");
 });
 
@@ -351,7 +351,7 @@ test("a dash's burst speed doesn't leak into a mantle (or a mantle jump)", () =>
   let entry = null;
   run(g, 240, (i, q) => {
     if (q.mantleT > 0 && entry === null) entry = q.mantleSpeed;
-    return { fwd: 1, shiftPressed: i === 20, jumpPressed: atWall(q) };
+    return { fwd: 1, dashPressed: i === 20, jumpPressed: atWall(q) };
   });
   assert.ok(entry !== null && entry <= config.dashExitSpeed + 0.5, `mantled at ${entry} m/s`);
 });
@@ -360,7 +360,88 @@ test("double-jumping out of an air dash leaves at exit speed, not the burst", ()
   const g = game(), p = g.player;
   run(g, 5);
   run(g, 10, (i) => ({ jumpPressed: i === 0 }));
-  run(g, 3, (i) => ({ shiftPressed: i === 0 }));
+  run(g, 3, (i) => ({ dashPressed: i === 0 }));
   run(g, 1, { jumpPressed: true });
   assert.ok(speed(p) <= config.dashExitSpeed + 0.5, `kept ${speed(p).toFixed(1)} m/s`);
+});
+
+// a wall along z = 0 (its face looks +z) that ends at x = 0; you run along it toward +x
+const wallEnd = { ...flat, boxes: [flat.boxes[0], box(-20, 0, -4, 0, 12, 0)], playerSpawn: [-6, 0, 2] };
+function wallJumpAt(x, over = {}, inp = {}) {
+  const g = game({ airJumps: 0, ...over }, wallEnd), p = g.player;
+  Object.assign(p, { x, y: 3, z: p.r + 0.05, vx: 10, vz: 0, vy: 0, grounded: false });
+  run(g, 1, { fwd: 1, yaw: -Math.PI / 2, jumpPressed: true, ...inp });
+  return p;
+}
+
+test("wall jump off a flat wall: pushes you out and up, added to your speed", () => {
+  const p = wallJumpAt(-3);
+  const out = (config.wallJumpOutMin + config.wallJumpOutMax) / 2, up = (config.wallJumpUpMin + config.wallJumpUpMax) / 2; // holding along the wall: halfway
+  assert.ok(Math.abs(p.vz - out) < 0.05, `out ${p.vz.toFixed(2)}`);
+  assert.ok(Math.abs(p.vy - up) < 0.2, `up ${p.vy.toFixed(2)}`);
+  assert.ok(Math.abs(p.vx - 10) < 0.1, "lost speed along the wall");
+});
+
+test("edge boost emerges from closest-point detection: jumping late past the edge beats a flat wall", () => {
+  const flatGain = speed(wallJumpAt(-3)) - 10, edgeGain = speed(wallJumpAt(0.4)) - 10;
+  assert.ok(edgeGain > flatGain + 3, `edge +${edgeGain.toFixed(2)} vs flat +${flatGain.toFixed(2)} m/s`);
+  const ray = speed(wallJumpAt(0.4, { wallDetect: 0 }));
+  assert.ok(ray < 10.01, "the ray method shouldn't edge boost");
+});
+
+test("toward the wall jumps high, away jumps far", () => {
+  const toward = wallJumpAt(-3, {}, { fwd: 1, yaw: 0 }), away = wallJumpAt(-3, {}, { fwd: 1, yaw: Math.PI }); // yaw 0 faces -z, into the wall
+  assert.ok(toward.vy > away.vy + 2 && away.vz > toward.vz + 4, `toward vy ${toward.vy} vz ${toward.vz}, away vy ${away.vy} vz ${away.vz}`);
+});
+
+test("wall jump: Space by a wall saves the double jump; the 2nd is weaker (fatigue) and costs stamina", () => {
+  const g = game({}, wallEnd), p = g.player;
+  Object.assign(p, { x: -6, y: 3, z: p.r + 0.05, grounded: false });
+  run(g, 1, { jumpPressed: true });
+  assert.equal(p.airJumps, config.airJumps, "spent the double jump");
+  const first = p.vy, st = p.stamina;
+  run(g, 20);
+  p.z = p.r + 0.05;
+  run(g, 1, { jumpPressed: true });
+  assert.ok(p.vy < first * 0.6, `2nd wall jump vy ${p.vy} vs 1st ${first}`);
+  assert.ok(st - p.stamina > config.wallJumpCost * 0.8, "2nd wall jump was free");
+});
+
+test("no infinite climb: wall-jumping up a 60 m wall tops out low", () => {
+  const tall = { ...flat, boxes: [flat.boxes[0], box(-10, 0, -14, 10, 60, -10)], playerSpawn: [0, 0, -8] };
+  for (const every of [10, 30, 60]) {
+    const g = game({}, tall), p = g.player;
+    let top = 0;
+    run(g, 120 * 20, (t) => { top = Math.max(top, p.y); return { fwd: 1, jumpPressed: t === 10 || (t > 10 && t % every === 0) }; });
+    assert.ok(top < 8, `climbed ${top.toFixed(1)} m jumping every ${every} ticks`);
+  }
+});
+
+test("edge boosts can't hold you over the soft cap", () => {
+  const g = game({ airJumps: 0 }, wallEnd), p = g.player;
+  Object.assign(p, { x: 0.4, y: 6, z: p.r + 0.05, vx: config.softCap, vz: 0, vy: 0, grounded: false });
+  run(g, 1, { fwd: 1, yaw: -Math.PI / 2, jumpPressed: true });
+  assert.ok(speed(p) > config.softCap + 3, "no boost to test with");
+  run(g, 240, { fwd: 1, yaw: -Math.PI / 2 });
+  assert.ok(speed(p) < config.softCap + 1, `still at ${speed(p).toFixed(1)} m/s after 2 s`);
+});
+
+test("wall slide: pushing into a wall caps your fall, letting go doesn't", () => {
+  const fall = (push) => {
+    const g = game({}, wallEnd), p = g.player;
+    Object.assign(p, { x: -6, y: 6, z: p.r + 0.05, grounded: false }); // well below the top, or holding W would mantle
+    run(g, 60, { fwd: push ? 1 : 0 }); // yaw 0 faces -z: into the wall
+    return p.vy;
+  };
+  assert.ok(Math.abs(fall(true) + config.wallSlideFall) < 0.01, `sliding vy ${fall(true)}`);
+  assert.ok(fall(false) < -config.wallSlideFall * 2, "fell slowly without pushing");
+});
+
+test("feature, keep it: a melee in the air adds the lunge to your speed", () => {
+  const g = game(), p = g.player;
+  run(g, 5);
+  run(g, 10, (i) => ({ jumpPressed: i === 0 }));
+  const before = speed(p);
+  run(g, 1, { meleePressed: true });
+  assert.ok(speed(p) >= before + config.meleeLunge * 0.95, `air melee: ${before.toFixed(1)} → ${speed(p).toFixed(1)} m/s`);
 });

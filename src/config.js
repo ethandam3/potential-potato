@@ -43,6 +43,18 @@ export const config = {
   slideMinSpeed: 5,      // a landing or dash needs this much speed to turn into a slide
   slideEndSpeed: 3,
 
+  // walls: Space next to a wall in the air wall-jumps (before your double jump); falling into a wall slides down it
+  wallDetect: 2,         // how the push direction is found: 0 ray along velocity, 1 summed ray fan, 2 closest point (Deadlock)
+  wallReach: 0.35,       // how far off a wall still counts
+  wallJumpUpMax: 8,      // holding toward the wall: high...
+  wallJumpOutMin: 3,     // ...and a little out
+  wallJumpUpMin: 4.5,    // holding away: lower...
+  wallJumpOutMax: 9,     // ...and far out. Added to your speed, so a push tilted your way (an edge) speeds you up
+  wallJumpCost: 0.5,     // stamina for each wall jump after the first before you land
+  wallFatigue: 1.25,     // another wall jump within this many seconds...
+  wallFatigueScale: 0.5, // ...is this much weaker (and restarts the timer)
+  wallSlideFall: 3,      // max fall speed while pushing into a wall
+
   // gun (auto rifle, hitscan)
   fireRate: 10,
   magSize: 30,
@@ -132,4 +144,6 @@ export const presets = {
   "Mantle Pop": { mantleJumpVel: 9, mantleJumpSpeed: 8, mantleJumpKeep: 0 },    // +2.9 m / 10.2 m / stalls at 4.5 m
   "Mantle Launch": { mantleJumpVel: 6, mantleJumpSpeed: 13, mantleJumpKeep: 0 }, // +1.3 m / 11.0 m / clears all
   "Mantle Carry": { mantleJumpVel: 7, mantleJumpSpeed: 4, mantleJumpKeep: 1 },   // +1.7 m / 12.0 m / clears all (default)
+  // wall detection (what edges do emerges from each; see bench/edgeboost.mjs)
+  "Wall ray": { wallDetect: 0 }, "Wall fan": { wallDetect: 1 }, "Wall closest": { wallDetect: 2 },
 };

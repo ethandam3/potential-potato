@@ -23,7 +23,7 @@ export function resetRun(g) {
     dashReady: true, dashT: 0, dashGrace: 0, dashGround: false, dashDir: [0, 0, 0], dashSpeed: 0, dashExit: 0,
     stamina: c.staminaMax, jumpCue: false, sliding: false, slideDecel: 0, slideArmed: false, crouched: false, prevFwd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
-    meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0,
+    meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0, wallJumps: 0, wallFatigue: 0,
   };
   g.kills = 0;
   g.bots = [];
@@ -61,7 +61,7 @@ function stepWaves(g, dt) {
 
 export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : p.crouched ? CROUCH_EYE : EYE);
 
-// input: { fwd, side (−1..1), jumpPressed, shiftHeld, shiftPressed (tap: dash, hold: crouch/slide), fire, reloadPressed, meleePressed, yaw, pitch }
+// input: { fwd, side (−1..1), jumpPressed, dashPressed (Shift), crouchHeld (C: crouch/slide), fire, reloadPressed, meleePressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
   if (g.cfg.waveMode) stepWaves(g, dt);
@@ -96,6 +96,8 @@ function stepPlayer(g, inp, dt) {
   if (p.dashT <= 0) p.stamina = Math.min(c.staminaMax, p.stamina + dt / c.staminaRegen);
   p.dashGrace = Math.max(0, p.dashGrace - dt);
   const canDashJump = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
+  p.wallFatigue = Math.max(0, p.wallFatigue - dt);
+  const wall = p.grounded ? null : findWall(g, p, wx, wz, wl, fx, fz);
 
   // Jump: on the ground (or just off a ledge) it's a ground jump. In the air, a press shortly
   // before landing waits for the landing (that's what makes bunny hops work); otherwise it's the double jump.
@@ -112,6 +114,7 @@ function stepPlayer(g, inp, dt) {
   } else if (inp.jumpPressed) {
     if (p.grounded || p.coyote > 0) p.jumpBuf = c.jumpBuffer;
     else if (p.vy < 0 && p.y - groundBelow(g, p) <= -p.vy * c.jumpBuffer + 0.05) p.jumpBuf = c.jumpBuffer;
+    else if (wall && p.stamina >= (p.wallJumps > 0 ? c.wallJumpCost : 0)) { wallJump(g, p, wall, wx, wz, wl); jumped = true; }
     else if (p.airJumps > 0 && p.stamina >= 1) {
       p.airJumps--;
       p.stamina -= 1;
@@ -128,10 +131,9 @@ function stepPlayer(g, inp, dt) {
     g.events.push({ type: "jump" });
   }
 
-  // Shift press: dash (1 stamina). Air dashes go where you look, so aiming at the floor slams you down.
-  // On the ground with no direction held it crouches instead.
+  // Shift: dash (1 stamina), where you're steering or else forward. Air dashes follow your aim, so aiming at the floor slams you down.
   let hs = Math.hypot(p.vx, p.vz);
-  if (inp.shiftPressed && !jumped && p.dashT <= 0 && p.stamina >= 1 && (p.grounded ? wl > 0 : p.dashReady)) {
+  if (inp.dashPressed && !jumped && p.dashT <= 0 && p.stamina >= 1 && (p.grounded || p.dashReady)) {
     const hx = wl > 0 ? wx : fx, hz = wl > 0 ? wz : fz;
     const dy = p.grounded ? 0 : Math.min(Math.sin(p.pitch), c.dashUpMax), k = Math.sqrt(1 - dy * dy);
     p.stamina -= 1;
@@ -150,15 +152,15 @@ function stepPlayer(g, inp, dt) {
     if (p.dashT <= 0) endDash(g, p);
   }
 
-  // Holding Shift on the ground: slide if you came in fast (out of a dash, a landing) or tapped W while
+  // Holding C on the ground: slide if you came in fast (out of a dash, a landing) or tapped W while
   // crouched; otherwise crouch. Slide length grows with entry speed, with diminishing returns.
   hs = Math.hypot(p.vx, p.vz);
-  if (p.grounded && !jumped && p.dashT <= 0 && inp.shiftHeld && !p.sliding &&
+  if (p.grounded && !jumped && p.dashT <= 0 && inp.crouchHeld && !p.sliding &&
       ((p.slideArmed && hs >= c.slideMinSpeed) || (p.crouched && fwdTap))) startSlide(g, p, hs, fx, fz);
   hs = Math.hypot(p.vx, p.vz);
-  if (p.sliding && (!inp.shiftHeld || hs < c.slideEndSpeed)) p.sliding = false;
+  if (p.sliding && (!inp.crouchHeld || hs < c.slideEndSpeed)) p.sliding = false;
   if (p.grounded) p.slideArmed = false;
-  p.crouched = p.grounded && !p.sliding && p.dashT <= 0 && (inp.shiftHeld || (p.h < BODY_H && !headroom(g, { ...p, h: BODY_H }, p.y))); // stay down under a low ceiling
+  p.crouched = p.grounded && !p.sliding && p.dashT <= 0 && (inp.crouchHeld || (p.h < BODY_H && !headroom(g, { ...p, h: BODY_H }, p.y))); // stay down under a low ceiling
   p.h = p.sliding || p.crouched ? CROUCH_H : BODY_H;
 
   if (p.dashT > 0) {
@@ -185,8 +187,10 @@ function stepPlayer(g, inp, dt) {
   }
 
   if (p.dashT <= 0 || p.dashGround) p.vy -= c.gravity * dt;
+  // wall slide: falling while pushing into a wall caps your fall; your speed along the wall is untouched
+  if (wall && !jumped && p.vy < -c.wallSlideFall && wl > 0 && wx * wall.nx + wz * wall.nz < -0.3 * Math.hypot(wall.nx, wall.nz)) p.vy = -c.wallSlideFall;
   moveBody(g, p, dt);
-  if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; }
+  if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; p.wallJumps = 0; p.wallFatigue = 0; }
   else { p.sliding = false; p.crouched = false; p.slideArmed = true; p.h = BODY_H; }
   p.jumpCue = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
 
@@ -199,7 +203,7 @@ function endDash(g, p) {
   p.vz = p.dashDir[2] * s;
   if (!p.dashGround) p.vy = p.dashDir[1] * s;
   p.dashT = 0;
-  if (p.dashGround) { p.dashGrace = c.dashJumpGrace; p.slideArmed = true; } // hold Shift through a ground dash: dash-slide
+  if (p.dashGround) { p.dashGrace = c.dashJumpGrace; p.slideArmed = true; } // hold C through a ground dash: dash-slide
 }
 
 // How far a slide goes from a given entry speed: a short run still gives a useful slide, a full run the longest one.
@@ -222,9 +226,84 @@ function startSlide(g, p, entry, fx, fz) {
   g.events.push({ type: "slide" });
 }
 
+// ---------- walls ----------
+// Which way a wall pushes you, from one of three detection methods (wallDetect). None of them special-cases
+// corners: what happens at an edge falls out of the method, the way Deadlock's edge boost falls out of its
+// closest-point wall detection (jump late past an edge and the normal swings toward where you're heading).
+//   0: one ray along your velocity: the face it hits (corners behave like flat walls)
+//   1: a fan of 8 rays, the distinct face normals summed without normalizing (a corner pushes up to √2 harder, diagonally)
+//   2: closest point on the box to you (Deadlock's way: past an edge the normal points diagonally out of the corner)
+function findWall(g, p, wx, wz, wl, fx, fz) {
+  const c = g.cfg, reach = p.r + c.wallReach, method = Math.round(c.wallDetect);
+  const tall = (box) => box.max[1] > p.y + 0.3 && box.min[1] < p.y + p.h; // a wall beside you, not the floor or a lip
+  if (method === 2) {
+    let best = null, bd = reach;
+    for (const box of g.arena.boxes) {
+      if (!tall(box)) continue;
+      const cx = Math.min(Math.max(p.x, box.min[0]), box.max[0]), cz = Math.min(Math.max(p.z, box.min[2]), box.max[2]);
+      const d = Math.hypot(p.x - cx, p.z - cz);
+      if (d > 0 && d < bd) { bd = d; best = { nx: (p.x - cx) / d, nz: (p.z - cz) / d, x: cx, z: cz }; }
+    }
+    return best;
+  }
+  const hs = Math.hypot(p.vx, p.vz);
+  const dirs = method === 0
+    ? [hs > 1 ? [p.vx / hs, p.vz / hs] : wl > 0 ? [wx, wz] : [fx, fz]]
+    : Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+  let nx = 0, nz = 0, hx = 0, hz = 0, hits = 0, bestT = reach;
+  const seen = new Set();
+  g.arena.boxes.forEach((box, bi) => {
+    if (!tall(box)) return;
+    for (const [dx, dz] of dirs) {
+      const h = ray2(p.x, p.z, dx, dz, box);
+      if (!h || h.t > reach) continue;
+      if (method === 0) {
+        if (h.t < bestT) { bestT = h.t; nx = h.nx; nz = h.nz; hx = p.x + dx * h.t; hz = p.z + dz * h.t; hits = 1; }
+        continue;
+      }
+      const key = `${bi}:${h.nx}:${h.nz}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      nx += h.nx; nz += h.nz; hx += p.x + dx * h.t; hz += p.z + dz * h.t; hits++;
+    }
+  });
+  if (!hits) return null;
+  return method === 0 ? { nx, nz, x: hx, z: hz } : { nx, nz, x: hx / hits, z: hz / hits };
+}
+
+// 2D ray vs box footprint: distance and the outward normal of the face entered, or null.
+function ray2(ox, oz, dx, dz, box) {
+  let tmin = -Infinity, tmax = Infinity, nx = 0, nz = 0;
+  for (const [o, d, lo, hi, axis] of [[ox, dx, box.min[0], box.max[0], 0], [oz, dz, box.min[2], box.max[2], 2]]) {
+    if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) return null; continue; }
+    const t1 = (lo - o) / d, t2 = (hi - o) / d, tn = Math.min(t1, t2);
+    if (tn > tmin) { tmin = tn; nx = axis === 0 ? -Math.sign(d) : 0; nz = axis === 2 ? -Math.sign(d) : 0; }
+    tmax = Math.min(tmax, Math.max(t1, t2));
+  }
+  return tmax < tmin || tmin < 0 ? null : { t: tmin, nx, nz };
+}
+
+// Holding toward the wall: mostly up. Holding away: mostly out. The push is added to your velocity, not set,
+// so a normal tilted toward where you're already going (an edge, jumped late) speeds you up: the edge boost.
+function wallJump(g, p, wall, wx, wz, wl) {
+  const c = g.cfg, n = Math.hypot(wall.nx, wall.nz);
+  if (p.dashT > 0) endDash(g, p);
+  const away = wl > 0 ? (wx * wall.nx + wz * wall.nz) / n : 0, k = (away + 1) / 2;
+  const f = p.wallFatigue > 0 ? c.wallFatigueScale : 1; // jumping again within the fatigue window is weaker
+  const out = (c.wallJumpOutMin + (c.wallJumpOutMax - c.wallJumpOutMin) * k) * f;
+  p.vx += wall.nx * out;
+  p.vz += wall.nz * out;
+  p.vy = (c.wallJumpUpMax + (c.wallJumpUpMin - c.wallJumpUpMax) * k) * f;
+  if (p.wallJumps > 0) p.stamina -= c.wallJumpCost; // the first one before landing is free
+  p.wallJumps++;
+  p.wallFatigue = c.wallFatigue;
+  p.sliding = false;
+  g.events.push({ type: "wallJump", x: wall.x, y: p.y + 1, z: wall.z });
+}
+
 // ---------- mantle ----------
 // Moving into a ledge 0.6-2.2 m above your feet pulls you up onto it (automatically while airborne,
-// or on a jump press when mantleNeedsJump is 1). You keep your speed; holding Shift as you top out
+// or on a jump press when mantleNeedsJump is 1). You keep your speed; holding C as you top out
 // drops you straight into a slide (mantle slide).
 function tryMantle(g, p, inp, fx, fz) {
   const c = g.cfg;
@@ -264,7 +343,7 @@ function stepMantle(g, p, inp, fx, fz, dt) {
   p.vx = fx * p.mantleSpeed;
   p.vz = fz * p.mantleSpeed;
   Object.assign(p, { grounded: true, airJumps: c.airJumps, dashReady: true, jumpCue: false });
-  if (inp.shiftHeld) {
+  if (inp.crouchHeld) {
     startSlide(g, p, Math.max(p.mantleSpeed, c.mantleSlideSpeed), fx, fz);
     g.events.push({ type: "mantleSlide" });
   }
@@ -485,6 +564,7 @@ function moveBody(g, b, dt) {
   const wasGrounded = b.grounded;
   b.grounded = false;
   b.blocked = false;
+  const x0 = b.x;
   for (const axis of [0, 2]) {
     const v = axis === 0 ? b.vx : b.vz;
     if (v === 0) continue;
@@ -494,8 +574,11 @@ function moveBody(g, b, dt) {
       if (!overlaps(b, box)) continue;
       const lift = box.max[1] - b.y;
       if (lift > 0 && lift <= STEP_UP && headroom(g, b, box.max[1])) { b.y = box.max[1]; continue; } // step up a low lip (ramp top, curb)
-      const edge = v > 0 ? box.min[axis] - b.r - 1e-4 : box.max[axis] + b.r + 1e-4;
-      if (axis === 0) { b.x = edge; b.vx = 0; } else { b.z = edge; b.vz = 0; }
+      // Clipping a corner: x moved first, so a z overlap may really be the x face. The face you touched last is the one you hit.
+      const res = axis === 2 && b.vx !== 0 && enteredLater(x0, b.vx, box, b.r, before, v) ? 0 : axis;
+      const vr = res === 0 ? b.vx : v;
+      const edge = vr > 0 ? box.min[res] - b.r - 1e-4 : box.max[res] + b.r + 1e-4;
+      if (res === 0) { b.x = edge; b.vx = 0; } else { b.z = edge; b.vz = 0; }
       b.blocked = true;
     }
     for (const r of g.arena.ramps) {
@@ -526,6 +609,13 @@ function moveBody(g, b, dt) {
     const gy = groundBelow(g, b);
     if (b.y - gy <= SNAP_DOWN) { b.y = gy; b.vy = 0; b.grounded = true; }
   }
+}
+
+// Did the body start overlapping the box along x later in this tick than along z? (x0, z0: positions at the tick's start)
+function enteredLater(x0, vx, box, r, z0, vz) {
+  const gap = (p, v, lo, hi) => (v > 0 ? lo - r - (p) : (p) - (hi + r)) / Math.abs(v || 1e-9); // time until that axis starts overlapping
+  const tx = gap(x0, vx, box.min[0], box.max[0]), tz = gap(z0, vz, box.min[2], box.max[2]);
+  return tx > 0 && tx > tz;
 }
 
 function headroom(g, b, y) {
