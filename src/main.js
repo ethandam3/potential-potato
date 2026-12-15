@@ -6,9 +6,9 @@ import { arenas } from "./arena.js";
 import { createGame, resetRun, step, eyeHeight } from "./sim.js";
 
 const params = new URLSearchParams(location.search);
-if (params.has("bots")) config.botCount = +params.get("bots"); // ?bots=30 to measure performance
+if (params.has("bots")) Object.assign(config, { botCount: +params.get("bots"), waveMode: false }); // ?bots=30: a fixed crowd to measure performance
 const testMode = params.has("test"); // automated checks: play without pointer lock
-const arena = arenas[params.get("arena")] ?? arenas.graybox; // ?arena=point|incline|furnace
+const arena = arenas[params.get("arena")] ?? arenas.incline; // the demo arena; ?arena=graybox|point|furnace for the others
 const defaults = { ...config };
 const g = createGame(config, arena);
 window.__game = g; // for devtools and automated checks
@@ -71,7 +71,7 @@ for (const r of arena.ramps) {
 }
 
 const botGeo = new THREE.BoxGeometry(1, 1.8, 1), visorGeo = new THREE.BoxGeometry(0.7, 0.25, 0.12);
-const botMat = new THREE.MeshLambertMaterial({ color: 0xff7a3d, flatShading: true }), visorMat = new THREE.MeshBasicMaterial({ color: 0x1b1f26 });
+const botMat = new THREE.MeshLambertMaterial({ color: 0xff7a3d, flatShading: true }), shooterMat = new THREE.MeshLambertMaterial({ color: 0x8a5cf6, flatShading: true }), visorMat = new THREE.MeshBasicMaterial({ color: 0x1b1f26 });
 const botMeshes = [];
 function botMesh(i) {
   if (!botMeshes[i]) {
@@ -113,7 +113,10 @@ gun.scale.setScalar(0.65);
 
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
-const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt") };
+const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
+  wave: $("wavetext"), fill: $("wavefill"), banner: $("banner") };
+let bannerT = 0;
+const banner = (text, seconds = 2) => { hud.banner.textContent = text; bannerT = seconds; };
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 
 // ---------- input ----------
@@ -126,7 +129,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space") e.preventDefault();
   if (e.repeat) return;
   if (e.code === "KeyT") return togglePanel();
-  if (e.code === "KeyR") { if (g.player.dead) return restart(); edges.reload = true; }
+  if (e.code === "KeyR") { if (g.player.dead || g.won) return restart(); edges.reload = true; }
   if (e.code === "Space") edges.jump = true;
   if (e.code === "ShiftLeft" || e.code === "ShiftRight") edges.shift = true;
   keys.add(e.code);
@@ -144,7 +147,7 @@ $("start").addEventListener("click", () => { started = true; $("start").classLis
 $("pause").addEventListener("click", lock);
 canvas.addEventListener("click", () => { if (started && !locked()) lock(); });
 document.addEventListener("pointerlockchange", () => {
-  $("pause").classList.toggle("hidden", locked() || !started || g.player.dead);
+  $("pause").classList.toggle("hidden", locked() || !started || g.player.dead || g.won);
   if (!locked()) firing = false;
 });
 
@@ -159,6 +162,7 @@ const readInput = () => ({
 function restart() {
   resetRun(g);
   $("dead").classList.add("hidden");
+  $("won").classList.add("hidden");
   lock();
 }
 
@@ -177,7 +181,7 @@ function frame(now) {
   last = now;
   frameMs.push(dt * 1000);
   if (frameMs.length > 240) frameMs.shift();
-  if (started && locked() && !g.player.dead) {
+  if (started && locked() && !g.player.dead && !g.won) {
     if (g.hitstop > 0) g.hitstop -= dt; // hitstop: the game freezes for a beat on hits; drawing goes on
     else {
       acc += dt;
@@ -212,8 +216,14 @@ function handleEvents() {
       hurtT = 0.5;
       shake += config.shakeHurt;
     } else if (e.type === "death") {
-      $("deadStats").textContent = `Kills: ${g.kills}`;
+      $("deadStats").textContent = `Wave ${g.wave} / ${config.waveCount} · Kills: ${g.kills}`;
       $("dead").classList.remove("hidden");
+      firing = false;
+    } else if (e.type === "waveStart") banner(`WAVE ${e.wave}`);
+    else if (e.type === "waveClear") banner(e.wave < config.waveCount ? `WAVE ${e.wave} CLEARED` : "FINAL WAVE CLEARED", 3);
+    else if (e.type === "win") {
+      $("wonStats").textContent = `Kills: ${g.kills} · Time: ${Math.floor(g.time / 60)}:${String(Math.floor(g.time % 60)).padStart(2, "0")}`;
+      $("won").classList.remove("hidden");
       firing = false;
     } else if (e.type === "dash") fovNow += 8;
     else if (e.type === "reset") savePrev();
@@ -247,6 +257,7 @@ function render(alpha, dt) {
   g.bots.forEach((b, i) => {
     const m = botMesh(i);
     m.visible = !b.dead;
+    m.children[0].material = b.kind === "shooter" ? shooterMat : botMat; // pooled bots can change kind
     m.position.set(b.x, b.y, b.z);
     m.rotation.y = Math.atan2(-(p.x - b.x), -(p.z - b.z)); // face you
   });
@@ -268,6 +279,13 @@ function render(alpha, dt) {
   setText(hud.speed, `${hs.toFixed(1)} m/s`);
   hud.speed.style.color = hs > config.runSpeed + 0.5 ? "#ffd84d" : "#fff";
   setText(hud.kills, `Kills ${g.kills}`);
+  if (config.waveMode) {
+    setText(hud.wave, g.wave ? `Wave ${g.wave} / ${config.waveCount} · ${g.waveTotal - g.waveKilled} left` : "Get ready…");
+    hud.fill.style.width = `${g.waveTotal ? (100 * g.waveKilled) / g.waveTotal : 0}%`;
+  }
+  $("wave").style.display = config.waveMode ? "" : "none";
+  bannerT -= dt;
+  hud.banner.style.opacity = bannerT > 0 ? 1 : 0;
   perfT -= dt;
   if (perfT <= 0) {
     perfT = 0.25;
@@ -306,8 +324,9 @@ function buildPanel() {
   again.onclick = () => restart(); // bot count changes apply on restart
   panel.append(copy, again);
   for (const key of Object.keys(config)) {
+    if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
-    const step = ["airJumps", "magSize", "botCount"].includes(key) ? 1 : max / 300; // counts stay whole
+    const step = ["airJumps", "magSize", "botCount", "waveCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery"].includes(key) ? 1 : max / 300; // counts stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");
     input.oninput = () => { config[key] = +input.value; out.textContent = +(+input.value).toFixed(3); };

@@ -28,6 +28,8 @@ Browser 3D low-poly roguelite arena shooter set in an over-the-top, exaggerated 
 - Score: style score (kills × speed multiplier, bonus for air and slide kills), best runs saved locally; online leaderboard later.
 - **Progress bars** for every wave and boss so players see how close they got.
 - Movement tech to add: wall jump, mantle, mantle slide, edge boost. Each character gets a **unique stamina bar**; build **one character** first, add more once runs are fun.
+- **Demo first, gameplay first.** We're building a playable demo, not the full game: one arena (Incline), swarm waves, bullet time, wall jump + mantle. No bosses, upgrades, unlocks, score or art until the demo plays well.
+- Art (after the demo): bright anime look like Ethan's reference, an anime open-world city: cel-shaded characters, detailed buildings, saturated blue sky, bloom. Low/High quality presets. Sharpened plan: WebGPU renderer (WebGL 2 fallback), toon ramp + outlines + rim + bloom + grade as T-panel toggles with frame cost; prototype screen-space GI vs voxel GI vs cheap fake (AO + sky/ground bounce) with 40 dummies, then recommend.
 - Platform: **browser first** to prove the fun, then decide on a Roblox port (a rewrite in Luau; only the design transfers). If Roblox: monetize with cosmetics and game passes only, no pay-to-win or gambling-style paid random items (check Roblox's current rules first).
 
 ## Pittsburgh setting (research, Dec 2026)
@@ -48,13 +50,19 @@ Browser 3D low-poly roguelite arena shooter set in an over-the-top, exaggerated 
 - `src/sim.js`: all game rules, no DOM or three.js. Fixed 120 Hz steps. Emits `g.events` for the renderer.
 - `src/main.js`: input, fixed-timestep loop with interpolation, rendering, hit feedback, HUD, tuning panel.
 - `test/sim.test.js`: movement and combat mechanics (`npm test`). `bench/bench.js`: logic cost vs bot count (`npm run bench`).
-- URL flags: `?bots=N` sets bot count; `?arena=point|incline|furnace` picks a Pittsburgh gray-box; `?test` plays without pointer lock (automated checks); `window.__game` exposes state.
+- Waves (`waveMode`, on by default): `stepWaves` in sim.js trickles each wave in from the farthest spawns; 10 waves of 6, 10, 14… up to `swarmMax` 40. Dummies: **rushers** (orange, run at you, contact damage, `stepRusher`) and every 4th a **shooter** (purple, strafes and fires dodgeable bullets). Dead bots are reused for the next spawn.
+- URL flags: `?bots=N` turns waves off and spawns a fixed N shooters (performance measuring); the default arena is Incline; `?arena=point|incline|furnace` picks a Pittsburgh gray-box; `?test` plays without pointer lock (automated checks); `window.__game` exposes state.
 - Collision: boxes and ramps; bodies step up lips up to 0.6 m (ramp tops onto platforms). Keep ramp tops level with the platform they lead to.
 
 ## Run
 `python3 -m http.server 8000` then http://localhost:8000 (or `npm run serve`). Tests: `npm test` (Node 20+).
 
-## Slices
+## Demo plan (current)
+1. Swarm waves + wave progress bar + win screen on Incline: done (Dec 2026).
+2. Bullet time + stamina bar.
+3. Wall jump + mantle.
+
+## Slices (full game, after the demo)
 1. Graybox feel prototype: done (Dec 2026), waiting for playtest and tuning. Pittsburgh gray-box arenas added for comparison.
 1b. Movement tech + stamina + bullet time: wall jump, mantle, mantle slide, edge boost; one character's stamina bar.
 2. Bots: patrol / chase / strafe-and-shoot state machine with line-of-sight (bullets are already pooled); robot types themed to Robotics Row.

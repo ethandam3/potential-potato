@@ -19,6 +19,10 @@
     #speed { left: 50%; bottom: 20px; transform: translateX(-50%); font-size: 16px; opacity: .85; }
     #kills { right: 24px; top: 16px; font-size: 18px; }
     #perf { left: 12px; top: 10px; font-size: 12px; opacity: .8; }
+    #wave { left: 50%; top: 14px; transform: translateX(-50%); width: 320px; text-align: center; font-size: 15px; }
+    #wavebar { height: 8px; margin-top: 5px; background: #0006; border-radius: 4px; overflow: hidden; }
+    #wavefill { height: 100%; width: 0; background: #ffd84d; transition: width .15s; }
+    #banner { left: 50%; top: 32%; transform: translateX(-50%); font-size: 34px; letter-spacing: 2px; opacity: 0; transition: opacity .3s; }
     #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; }
     .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
     .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
@@ -39,15 +43,19 @@
   <div id="speed" class="hud"></div>
   <div id="kills" class="hud"></div>
   <div id="perf" class="hud"></div>
+  <div id="wave" class="hud"><span id="wavetext"></span><div id="wavebar"><div id="wavefill"></div></div></div>
+  <div id="banner" class="hud"></div>
   <div id="start" class="overlay">
     <h1>potential-potato</h1>
     <p><b>Click to play</b></p>
     <p>WASD move · Space jump / double jump · Shift slide (ground) / dash (air)</p>
     <p>Mouse aim + shoot · R reload · T tuning panel · Esc pause</p>
+    <p>Survive 10 waves of robots. Orange ones rush you, purple ones shoot.</p>
     <p>Bunny hop: jump again right as you land. Turn the mouse while holding A or D in the air to build speed.</p>
   </div>
   <div id="pause" class="overlay hidden"><h1>Paused</h1><p>Click to resume</p></div>
   <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><p>Press R to restart</p></div>
+  <div id="won" class="overlay hidden"><h1>Demo cleared!</h1><p id="wonStats"></p><p>Press R to play again</p></div>
   <div id="panel" class="hidden"></div>
   <script type="module" src="./src/main.js"></script>
 </body>

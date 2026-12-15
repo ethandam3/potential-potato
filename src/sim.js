@@ -25,9 +25,35 @@ export function resetRun(g) {
   };
   g.kills = 0;
   g.bots = [];
-  for (let i = 0; i < c.botCount; i++) g.bots.push(spawnBot(g, {}));
+  // waves: wave 0 is the short calm before wave 1; toSpawn trickles in so a swarm arrives over a few seconds
+  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay, won: false });
+  if (!c.waveMode) for (let i = 0; i < c.botCount; i++) g.bots.push(spawnBot(g, {}, "shooter"));
   for (const b of g.bullets) b.on = false;
   g.events.push({ type: "reset" });
+}
+
+function stepWaves(g, dt) {
+  const c = g.cfg;
+  if (g.won || g.player.dead) return;
+  if (g.toSpawn > 0) {
+    g.spawnT -= dt;
+    if (g.spawnT > 0) return;
+    g.spawnT = c.spawnInterval;
+    g.toSpawn--;
+    const kind = ++g.spawned % c.shooterEvery === 0 ? "shooter" : "rusher";
+    const free = g.bots.find((b) => b.dead) ?? (g.bots.push({}), g.bots.at(-1)); // reuse dead bots: no garbage mid-fight
+    spawnBot(g, free, kind);
+    return;
+  }
+  if (g.waveKilled < g.waveTotal) return;
+  g.breakT -= dt;
+  if (g.breakT > 0) return;
+  if (g.wave >= c.waveCount) { g.won = true; g.events.push({ type: "win" }); return; }
+  g.wave++;
+  g.waveTotal = g.toSpawn = Math.min(c.swarmMax, c.waveBase + c.waveGrowth * (g.wave - 1));
+  g.waveKilled = 0;
+  g.breakT = c.waveBreak;
+  g.events.push({ type: "waveStart", wave: g.wave });
 }
 
 export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : EYE);
@@ -35,6 +61,7 @@ export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : EYE);
 // input: { fwd, side (−1..1), jumpPressed, shiftHeld, shiftPressed, fire, reloadPressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
+  if (g.cfg.waveMode) stepWaves(g, dt);
   stepPlayer(g, input, dt);
   for (const b of g.bots) stepBot(g, b, dt);
   stepBullets(g, dt);
@@ -197,21 +224,26 @@ function stepGun(g, inp, dt) {
   if (hitBot) {
     hitBot.hp -= c.damage;
     const kill = hitBot.hp <= 0;
-    if (kill) { hitBot.dead = true; hitBot.respawnT = c.botRespawn; g.kills++; }
+    if (kill) {
+      hitBot.dead = true;
+      hitBot.respawnT = c.botRespawn;
+      g.kills++;
+      if (c.waveMode && ++g.waveKilled === g.waveTotal) g.events.push({ type: "waveClear", wave: g.wave });
+    }
     g.hitstop = Math.max(g.hitstop, kill ? c.hitstopKill : c.hitstopHit);
     g.events.push({ type: "hit", kill });
   }
 }
 
 // ---------- bots ----------
-function spawnBot(g, b) {
-  const p = g.player;
+function spawnBot(g, b, kind) {
+  const p = g.player, c = g.cfg;
   // one of the three spawn points farthest from the player
   const far = [...g.arena.botSpawns].sort((s, t) => Math.hypot(t[0] - p.x, t[2] - p.z) - Math.hypot(s[0] - p.x, s[2] - p.z)).slice(0, 3);
-  const [x, y, z] = far[Math.floor(Math.random() * far.length)];
+  const [x, y, z] = far[Math.floor(Math.random() * far.length)], jitter = () => (Math.random() - 0.5) * 3; // a swarm shouldn't stack on one spot
   return Object.assign(b, {
-    x, y, z, vx: 0, vy: 0, vz: 0, r: BOT_R, h: BODY_H, grounded: false,
-    hp: g.cfg.botHp, dead: false, respawnT: 0, fireCd: 0.5 + Math.random(),
+    x: x + jitter(), y, z: z + jitter(), vx: 0, vy: 0, vz: 0, r: BOT_R, h: BODY_H, grounded: false, kind, hitCd: 0,
+    hp: kind === "rusher" ? c.rusherHp : c.botHp, dead: false, respawnT: 0, fireCd: 0.5 + Math.random(),
     strafe: Math.random() < 0.5 ? -1 : 1, strafeT: 1, blocked: false,
   });
 }
@@ -219,11 +251,13 @@ function spawnBot(g, b) {
 function stepBot(g, b, dt) {
   const c = g.cfg, p = g.player;
   if (b.dead) {
+    if (c.waveMode) return; // waves bring the next ones
     b.respawnT -= dt;
-    if (b.respawnT <= 0) spawnBot(g, b);
+    if (b.respawnT <= 0) spawnBot(g, b, b.kind);
     return;
   }
   const dx = p.x - b.x, dz = p.z - b.z, dist = Math.hypot(dx, dz) || 1, tx = dx / dist, tz = dz / dist;
+  if (b.kind === "rusher") return stepRusher(g, b, tx, tz, dist, dt);
   let mx = -tz * b.strafe * 0.8, mz = tx * b.strafe * 0.8; // strafe around you
   if (dist > c.botRange + 3) { mx += tx; mz += tz; }
   else if (dist < c.botRange - 3) { mx -= tx; mz -= tz; }
@@ -256,6 +290,28 @@ function stepBot(g, b, dt) {
   g.events.push({ type: "botShot" });
 }
 
+// Rushers: the swarm. Run straight at you, hop over things (and up to you), hit on contact.
+function stepRusher(g, b, tx, tz, dist, dt) {
+  const c = g.cfg, p = g.player, control = b.grounded ? 8 : 1.5;
+  b.vx += (tx * c.rusherSpeed - b.vx) * Math.min(1, control * dt);
+  b.vz += (tz * c.rusherSpeed - b.vz) * Math.min(1, control * dt);
+  if (b.grounded && (b.blocked || (p.y - b.y > 1.5 && dist < 8))) b.vy = c.jumpVel;
+  b.vy -= c.gravity * dt;
+  moveBody(g, b, dt);
+  b.hitCd -= dt;
+  if (b.hitCd <= 0 && !p.dead && Math.hypot(p.x - b.x, p.z - b.z) < c.rusherReach && Math.abs(p.y - b.y) < 1.6) {
+    b.hitCd = c.rusherHitCooldown;
+    hurt(g, c.rusherDamage);
+  }
+}
+
+function hurt(g, dmg) {
+  const p = g.player;
+  p.hp -= dmg;
+  g.events.push({ type: "hurt" });
+  if (p.hp <= 0) { p.hp = 0; p.dead = true; g.events.push({ type: "death" }); }
+}
+
 // ---------- bot bullets (projectiles you can dodge) ----------
 function stepBullets(g, dt) {
   const p = g.player, c = g.cfg;
@@ -267,9 +323,7 @@ function stepBullets(g, dt) {
     const wt = rayWorld(g, u.x, u.y, u.z, dx, dy, dz, len);
     if (pt <= len && pt <= wt) {
       u.on = false;
-      p.hp -= c.botDamage;
-      g.events.push({ type: "hurt" });
-      if (p.hp <= 0) { p.hp = 0; p.dead = true; g.events.push({ type: "death" }); }
+      hurt(g, c.botDamage);
     } else if (wt <= len || u.life <= 0) u.on = false;
     else { u.x += u.vx * dt; u.y += u.vy * dt; u.z += u.vz * dt; }
   }

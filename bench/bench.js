@@ -10,7 +10,7 @@ const input = (i) => ({ fwd: 1, side: i % 240 < 120 ? 1 : -1, jumpPressed: i % 9
 
 console.log("bots | sim ms per 60 fps frame (2 ticks) | active bullets");
 for (const n of [3, 10, 20, 40, 80, 160]) {
-  const g = createGame({ ...config, botCount: n, botDamage: 0 }, arena); // the player can't die, so the load stays up
+  const g = createGame({ ...config, botCount: n, botDamage: 0, waveMode: false }, arena); // the player can't die, so the load stays up
   for (let i = 0; i < 240; i++) { step(g, input(i), DT); g.events.length = 0; } // warm up
   const t0 = performance.now();
   for (let i = 0; i < TICKS; i++) { step(g, input(i), DT); g.events.length = 0; }
@@ -19,7 +19,7 @@ for (const n of [3, 10, 20, 40, 80, 160]) {
 }
 
 // One hitscan shot is one ray; one projectile costs one ray per tick for its whole flight.
-const g = createGame({ ...config, botCount: 0 }, arena);
+const g = createGame({ ...config, botCount: 0, waveMode: false }, arena);
 const N = 100000;
 let t0 = performance.now();
 for (let i = 0; i < N; i++) rayWorld(g, 0, 1.6, 20, Math.sin(i), 0.1, -Math.cos(i), 200);

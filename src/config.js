@@ -57,6 +57,22 @@ export const config = {
   botJumpRate: 0.3,      // random hops per second
   botRespawn: 2,
 
+  // waves (demo: 10 waves on one arena, growing to a 40-dummy swarm)
+  waveMode: true,        // false: a fixed botCount of shooters that respawn (tests, benchmarks)
+  waveCount: 10,
+  waveBase: 6,           // dummies in wave 1
+  waveGrowth: 4,         // more per wave
+  swarmMax: 40,
+  spawnInterval: 0.25,   // a swarm trickles in instead of popping in all at once
+  firstWaveDelay: 2,
+  waveBreak: 4,          // breather between waves
+  shooterEvery: 4,       // every 4th dummy is a shooter, the rest are rushers
+  rusherHp: 40,
+  rusherSpeed: 7,
+  rusherDamage: 10,
+  rusherReach: 1.3,
+  rusherHitCooldown: 0.8,
+
   // feel and camera
   hitstopHit: 0.015,
   hitstopKill: 0.06,

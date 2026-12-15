@@ -11,7 +11,7 @@ const flat = {
   ramps: [], playerSpawn: [0, 0, 0], botSpawns: [[0, 0, -4]],
 };
 const idle = { fwd: 0, side: 0, jumpPressed: false, shiftHeld: false, shiftPressed: false, fire: false, reloadPressed: false, yaw: 0, pitch: 0 };
-const game = (over = {}, ar = flat) => createGame({ ...config, botCount: 0, ...over }, ar);
+const game = (over = {}, ar = flat) => createGame({ ...config, botCount: 0, waveMode: false, ...over }, ar);
 function run(g, n, inp = {}) {
   for (let i = 0; i < n; i++) {
     step(g, { ...idle, ...(typeof inp === "function" ? inp(i, g.player) : inp) }, DT);
@@ -149,10 +149,38 @@ test("air-dash once per airtime", () => {
 test("hitscan rifle kills a bot in three hits", () => {
   const g = game({ botCount: 1, botSpeed: 0, botJumpRate: 0, botFireRate: 0.001 });
   run(g, 10);
+  Object.assign(g.bots[0], { x: 0, z: -4 }); // undo the spawn spread so it sits on the aim line
   const shots = Math.ceil(config.botHp / config.damage);
   run(g, Math.ceil((shots * 120) / config.fireRate), { fire: true, pitch: Math.atan2(-0.7, 4) });
   assert.equal(g.kills, 1);
   assert.equal(g.player.ammo, config.magSize - shots);
+});
+
+test("waves: a swarm trickles in, clearing it starts a bigger one, wave 10 wins", () => {
+  const g = game({ waveMode: true, rusherSpeed: 0, rusherDamage: 0, botDamage: 0, waveBreak: 0.1 }); // you can't die, so waves keep coming
+  const clear = () => { for (const b of g.bots) if (!b.dead) { b.dead = true; g.waveKilled++; } };
+  run(g, Math.ceil((config.firstWaveDelay + 0.1) * 120));
+  assert.equal(g.wave, 1);
+  assert.ok(g.bots.length < config.waveBase, "the whole wave popped in at once");
+  run(g, Math.ceil(config.waveBase * config.spawnInterval * 120) + 2);
+  assert.equal(g.bots.filter((b) => !b.dead).length, config.waveBase);
+  const sizes = [];
+  for (let guard = 0; !g.won && guard < 50; guard++) { // guard: a stuck wave fails the test instead of hanging it
+    if (sizes.length < g.wave) sizes.push(g.waveTotal);
+    for (let i = 0; g.toSpawn > 0 && i < 10000; i++) run(g, 1); // let the whole wave arrive
+    clear();
+    run(g, 20);
+  }
+  assert.equal(g.won, true);
+  assert.deepEqual(sizes.slice(0, 3), [6, 10, 14]);
+  assert.equal(Math.max(...sizes), config.swarmMax);
+  assert.ok(g.bots.length <= config.swarmMax, `bot pool grew to ${g.bots.length}`);
+});
+
+test("rushers run you down and hit on contact", () => {
+  const g = game({ waveMode: true, firstWaveDelay: 0, shooterEvery: 99 }), p = g.player;
+  run(g, 5 * 120);
+  assert.ok(p.hp < config.maxHp, "the swarm never reached you");
 });
 
 test("bot bullets hurt, death stops the run, restart resets it", () => {
