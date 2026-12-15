@@ -1,0 +1,10 @@
+{
+  "name": "potential-potato",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "bench": "node bench/bench.js",
+    "serve": "python3 -m http.server 8000"
+  }
+}

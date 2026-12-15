@@ -1,0 +1,303 @@
+// Browser side: input, the fixed-timestep loop, three.js rendering, HUD and the tuning panel.
+// All game rules live in sim.js; this file only feeds it input and draws what it reports.
+import * as THREE from "three";
+import { config, presets } from "./config.js";
+import { arena } from "./arena.js";
+import { createGame, resetRun, step, eyeHeight } from "./sim.js";
+
+const params = new URLSearchParams(location.search);
+if (params.has("bots")) config.botCount = +params.get("bots"); // ?bots=30 to measure performance
+const testMode = params.has("test"); // automated checks: play without pointer lock
+const defaults = { ...config };
+const g = createGame(config, arena);
+window.__game = g; // for devtools and automated checks
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fb3c8);
+scene.fog = new THREE.Fog(0x9fb3c8, 40, 110);
+const camera = new THREE.PerspectiveCamera(config.fov, innerWidth / innerHeight, 0.05, 300);
+camera.rotation.order = "YXZ";
+scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xe4ecf7, 0x4d5866, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(20, 40, 10);
+scene.add(sun);
+
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x24303d, transparent: true, opacity: 0.35 });
+const shade = (top) => new THREE.Color().setHSL(0.58, 0.08, 0.42 + Math.min(top, 8) * 0.035);
+function addSolid(geo, color, side = THREE.FrontSide) {
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, flatShading: true, side }));
+  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
+  scene.add(mesh);
+  return mesh;
+}
+for (const { min: [x0, y0, z0], max: [x1, y1, z1] } of arena.boxes) {
+  addSolid(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), shade(y1)).position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+}
+for (const r of arena.ramps) {
+  // a unit box whose top face is tilted to the ramp's slope
+  const geo = new THREE.BoxGeometry(1, 1, 1), pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) + 0.5, a = r.a0 + (r.a1 - r.a0) * u, b = r.b0 + (r.b1 - r.b0) * (pos.getZ(i) + 0.5);
+    const y = pos.getY(i) > 0 ? r.h0 + (r.h1 - r.h0) * u : 0;
+    if (r.axis === "x") pos.setXYZ(i, a, y, b); else pos.setXYZ(i, b, y, a);
+  }
+  geo.computeVertexNormals();
+  addSolid(geo, shade(Math.max(r.h0, r.h1)), THREE.DoubleSide); // the remap can mirror faces
+}
+const grid = new THREE.GridHelper(60, 30, 0x5b6876, 0x75828f);
+grid.position.y = 0.01;
+scene.add(grid); // floor lines make your speed readable
+
+const botGeo = new THREE.BoxGeometry(1, 1.8, 1), visorGeo = new THREE.BoxGeometry(0.7, 0.25, 0.12);
+const botMat = new THREE.MeshLambertMaterial({ color: 0xff7a3d, flatShading: true }), visorMat = new THREE.MeshBasicMaterial({ color: 0x1b1f26 });
+const botMeshes = [];
+function botMesh(i) {
+  if (!botMeshes[i]) {
+    const m = new THREE.Group(), body = new THREE.Mesh(botGeo, botMat), visor = new THREE.Mesh(visorGeo, visorMat);
+    body.position.y = 0.9;
+    visor.position.set(0, 1.45, -0.5);
+    m.add(body, visor);
+    scene.add(m);
+    botMeshes[i] = m;
+  }
+  return botMeshes[i];
+}
+
+const bulletMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.14, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffe14d }), g.bullets.length);
+scene.add(bulletMesh);
+
+const tracers = Array.from({ length: 12 }, () => {
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+    new THREE.LineBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0 }));
+  line.frustumCulled = false;
+  scene.add(line);
+  return line;
+});
+let nextTracer = 0;
+
+// gun viewmodel, attached to the camera
+const gun = new THREE.Group(), gunMat = new THREE.MeshLambertMaterial({ color: 0x2b2f36, flatShading: true });
+const part = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), gunMat); m.position.set(x, y, z); gun.add(m); };
+part(0.09, 0.11, 0.5, 0, 0, 0);
+part(0.04, 0.04, 0.25, 0, 0.02, -0.36);
+part(0.06, 0.16, 0.08, 0, -0.12, -0.04);
+const flash = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
+flash.position.set(0, 0.02, -0.52);
+gun.add(flash);
+camera.add(gun);
+const GUN_REST = new THREE.Vector3(0.24, -0.22, -0.5);
+gun.position.copy(GUN_REST);
+gun.scale.setScalar(0.65);
+
+// ---------- HUD ----------
+const $ = (id) => document.getElementById(id);
+const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt") };
+const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+
+// ---------- input ----------
+const keys = new Set(), edges = { jump: false, shift: false, reload: false };
+let yaw = 0, pitch = 0, firing = false, started = false;
+const locked = () => testMode || document.pointerLockElement === canvas;
+const lock = () => { if (!testMode) canvas.requestPointerLock()?.catch?.(() => {}); };
+
+addEventListener("keydown", (e) => {
+  if (e.code === "Space") e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === "KeyT") return togglePanel();
+  if (e.code === "KeyR") { if (g.player.dead) return restart(); edges.reload = true; }
+  if (e.code === "Space") edges.jump = true;
+  if (e.code === "ShiftLeft" || e.code === "ShiftRight") edges.shift = true;
+  keys.add(e.code);
+});
+addEventListener("keyup", (e) => keys.delete(e.code));
+addEventListener("blur", () => { keys.clear(); firing = false; });
+addEventListener("mousemove", (e) => {
+  if (document.pointerLockElement !== canvas) return;
+  yaw -= e.movementX * config.sensitivity;
+  pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * config.sensitivity));
+});
+addEventListener("mousedown", (e) => { if (e.button === 0 && started && locked()) firing = true; });
+addEventListener("mouseup", (e) => { if (e.button === 0) firing = false; });
+$("start").addEventListener("click", () => { started = true; $("start").classList.add("hidden"); lock(); });
+$("pause").addEventListener("click", lock);
+canvas.addEventListener("click", () => { if (started && !locked()) lock(); });
+document.addEventListener("pointerlockchange", () => {
+  $("pause").classList.toggle("hidden", locked() || !started || g.player.dead);
+  if (!locked()) firing = false;
+});
+
+const shiftHeld = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
+const readInput = () => ({
+  fwd: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
+  side: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
+  jumpPressed: edges.jump, shiftHeld: shiftHeld(), shiftPressed: edges.shift,
+  fire: firing, reloadPressed: edges.reload, yaw, pitch,
+});
+
+function restart() {
+  resetRun(g);
+  $("dead").classList.add("hidden");
+  lock();
+}
+
+// ---------- loop ----------
+const STEP = 1 / 120; // fixed simulation rate: the same jump every time, whatever the monitor's refresh rate
+let acc = 0, last = performance.now();
+const prev = { x: 0, y: 0, z: 0 };
+const savePrev = () => { prev.x = g.player.x; prev.y = g.player.y; prev.z = g.player.z; };
+savePrev();
+let shake = 0, hitT = 0, hurtT = 0, flashT = 0, kick = 0, fovNow = config.fov, eyeNow = 1.6;
+const frameMs = [];
+let perfT = 0;
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  frameMs.push(dt * 1000);
+  if (frameMs.length > 240) frameMs.shift();
+  if (started && locked() && !g.player.dead) {
+    if (g.hitstop > 0) g.hitstop -= dt; // hitstop: the game freezes for a beat on hits; drawing goes on
+    else {
+      acc += dt;
+      while (acc >= STEP) {
+        savePrev();
+        step(g, readInput(), STEP);
+        edges.jump = edges.shift = edges.reload = false;
+        acc -= STEP;
+      }
+    }
+  }
+  handleEvents();
+  render(acc / STEP, dt);
+  requestAnimationFrame(frame);
+}
+
+function handleEvents() {
+  for (const e of g.events) {
+    if (e.type === "shot") {
+      const t = tracers[nextTracer++ % tracers.length], from = flash.getWorldPosition(new THREE.Vector3());
+      t.geometry.attributes.position.setXYZ(0, from.x, from.y, from.z);
+      t.geometry.attributes.position.setXYZ(1, ...e.to);
+      t.geometry.attributes.position.needsUpdate = true;
+      t.material.opacity = 0.9;
+      flashT = 0.04;
+      kick = 1;
+    } else if (e.type === "hit") {
+      hitT = 0.15;
+      hud.hit.classList.toggle("kill", e.kill);
+      if (e.kill) shake += config.shakeKill;
+    } else if (e.type === "hurt") {
+      hurtT = 0.5;
+      shake += config.shakeHurt;
+    } else if (e.type === "death") {
+      $("deadStats").textContent = `Kills: ${g.kills}`;
+      $("dead").classList.remove("hidden");
+      firing = false;
+    } else if (e.type === "dash") fovNow += 8;
+    else if (e.type === "reset") savePrev();
+  }
+  g.events.length = 0;
+}
+
+function render(alpha, dt) {
+  const p = g.player, hs = Math.hypot(p.vx, p.vz);
+  eyeNow += (eyeHeight(p) - eyeNow) * Math.min(1, 14 * dt);
+  shake *= Math.exp(-10 * dt);
+  camera.position.set(
+    prev.x + (p.x - prev.x) * alpha + (Math.random() - 0.5) * shake,
+    prev.y + (p.y - prev.y) * alpha + eyeNow + (Math.random() - 0.5) * shake,
+    prev.z + (p.z - prev.z) * alpha);
+  camera.rotation.set(pitch + p.recoil, yaw, p.sliding ? -0.06 : 0);
+  const fovGoal = config.fov + config.fovKick * Math.min(1, hs / config.softCap);
+  fovNow += (fovGoal - fovNow) * Math.min(1, 8 * dt);
+  if (Math.abs(camera.fov - fovNow) > 0.01 || camera.aspect !== innerWidth / innerHeight) {
+    camera.fov = fovNow;
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  }
+
+  kick *= Math.exp(-18 * dt);
+  gun.position.set(GUN_REST.x, GUN_REST.y, GUN_REST.z + kick * 0.06);
+  gun.rotation.x = p.reloadT > 0 ? -0.9 : kick * 0.08;
+  flashT -= dt;
+  flash.visible = flashT > 0;
+
+  g.bots.forEach((b, i) => {
+    const m = botMesh(i);
+    m.visible = !b.dead;
+    m.position.set(b.x, b.y, b.z);
+    m.rotation.y = Math.atan2(-(p.x - b.x), -(p.z - b.z)); // face you
+  });
+  for (let i = g.bots.length; i < botMeshes.length; i++) botMeshes[i].visible = false;
+
+  const mat = new THREE.Matrix4();
+  let n = 0;
+  for (const u of g.bullets) if (u.on) bulletMesh.setMatrixAt(n++, mat.makeTranslation(u.x, u.y, u.z));
+  bulletMesh.count = n;
+  bulletMesh.instanceMatrix.needsUpdate = true;
+  for (const t of tracers) t.material.opacity = Math.max(0, t.material.opacity - dt * 12);
+
+  hitT -= dt;
+  hurtT -= dt;
+  hud.hit.style.opacity = Math.max(0, hitT / 0.15);
+  hud.hurt.style.opacity = Math.max(0, hurtT);
+  setText(hud.hp, `${Math.ceil(p.hp)} HP`);
+  setText(hud.ammo, p.reloadT > 0 ? "reloading…" : `${p.ammo} / ${config.magSize}`);
+  setText(hud.speed, `${hs.toFixed(1)} m/s`);
+  hud.speed.style.color = hs > config.runSpeed + 0.5 ? "#ffd84d" : "#fff";
+  setText(hud.kills, `Kills ${g.kills}`);
+  perfT -= dt;
+  if (perfT <= 0) {
+    perfT = 0.25;
+    const sorted = [...frameMs].sort((a, b) => a - b), avg = sorted.reduce((s, v) => s + v, 0) / sorted.length;
+    setText(hud.perf, `${(1000 / avg).toFixed(0)} fps · p95 ${sorted[Math.floor(sorted.length * 0.95)].toFixed(1)} ms · ${g.bots.length} bots`);
+  }
+  renderer.render(scene, camera);
+}
+
+addEventListener("resize", () => renderer.setSize(innerWidth, innerHeight));
+
+// ---------- tuning panel (T) ----------
+const panel = $("panel");
+function togglePanel() {
+  const show = panel.classList.toggle("hidden") === false;
+  if (show) { document.exitPointerLock?.(); buildPanel(); }
+}
+function buildPanel() {
+  panel.innerHTML = `<div><b>Tuning</b> · T to close · click the game to resume</div><p>Presets: </p>`;
+  const row = panel.querySelector("p");
+  for (const [name, values] of Object.entries(presets)) {
+    const b = document.createElement("button");
+    b.textContent = name;
+    b.onclick = () => { Object.assign(config, values); buildPanel(); };
+    row.append(b);
+  }
+  const copy = document.createElement("button");
+  copy.textContent = "Copy values";
+  copy.onclick = () => {
+    const changed = Object.fromEntries(Object.entries(config).filter(([k, v]) => v !== defaults[k]));
+    const text = JSON.stringify(changed, null, 2);
+    navigator.clipboard?.writeText(text).then(() => (copy.textContent = "Copied!"), () => prompt("Copy these values:", text));
+  };
+  const again = document.createElement("button");
+  again.textContent = "Restart run";
+  again.onclick = () => restart(); // bot count changes apply on restart
+  panel.append(copy, again);
+  for (const key of Object.keys(config)) {
+    const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
+    const step = ["airJumps", "magSize", "botCount"].includes(key) ? 1 : max / 300; // counts stay whole
+    label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
+    const input = label.querySelector("input"), out = label.querySelector("output");
+    input.oninput = () => { config[key] = +input.value; out.textContent = +(+input.value).toFixed(3); };
+    panel.append(label);
+  }
+}
+
+requestAnimationFrame(frame);

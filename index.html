@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>potential-potato</title>
+  <script type="importmap">{ "imports": { "three": "./vendor/three.min.js" } }</script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #9fb3c8; font: 14px/1.3 ui-monospace, Menlo, Consolas, monospace; color: #fff; }
+    canvas { display: block; }
+    .hud { position: fixed; pointer-events: none; text-shadow: 0 1px 2px #000a; }
+    #crosshair { left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
+    #hitmarker { left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; opacity: 0; }
+    #hitmarker::before, #hitmarker::after { content: ""; position: absolute; left: 10px; top: -2px; width: 2px; height: 26px; background: #fff; transform: rotate(45deg); }
+    #hitmarker::after { transform: rotate(-45deg); }
+    #hitmarker.kill::before, #hitmarker.kill::after { background: #ff4d3d; }
+    #hp { left: 24px; bottom: 20px; font-size: 28px; }
+    #ammo { right: 24px; bottom: 20px; font-size: 28px; text-align: right; }
+    #speed { left: 50%; bottom: 20px; transform: translateX(-50%); font-size: 16px; opacity: .85; }
+    #kills { right: 24px; top: 16px; font-size: 18px; }
+    #perf { left: 12px; top: 10px; font-size: 12px; opacity: .8; }
+    #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; }
+    .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
+    .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
+    .overlay p { margin: 4px 0; opacity: .9; }
+    .hidden { display: none !important; }
+    #panel { position: fixed; right: 10px; top: 46px; bottom: 10px; width: 300px; overflow-y: auto; background: #111d; padding: 10px; border-radius: 6px; font-size: 12px; }
+    #panel label { display: grid; grid-template-columns: 110px 1fr 48px; gap: 6px; align-items: center; margin: 3px 0; }
+    #panel input[type=range] { width: 100%; }
+    #panel button { margin: 0 4px 8px 0; font: inherit; }
+  </style>
+</head>
+<body>
+  <div id="crosshair" class="hud"></div>
+  <div id="hitmarker" class="hud"></div>
+  <div id="hurt" class="hud"></div>
+  <div id="hp" class="hud"></div>
+  <div id="ammo" class="hud"></div>
+  <div id="speed" class="hud"></div>
+  <div id="kills" class="hud"></div>
+  <div id="perf" class="hud"></div>
+  <div id="start" class="overlay">
+    <h1>potential-potato</h1>
+    <p><b>Click to play</b></p>
+    <p>WASD move · Space jump / double jump · Shift slide (ground) / dash (air)</p>
+    <p>Mouse aim + shoot · R reload · T tuning panel · Esc pause</p>
+    <p>Bunny hop: jump again right as you land. Turn the mouse while holding A or D in the air to build speed.</p>
+  </div>
+  <div id="pause" class="overlay hidden"><h1>Paused</h1><p>Click to resume</p></div>
+  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><p>Press R to restart</p></div>
+  <div id="panel" class="hidden"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
