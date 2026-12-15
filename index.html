@@ -23,7 +23,7 @@
     #wavebar { height: 8px; margin-top: 5px; background: #0006; border-radius: 4px; overflow: hidden; }
     #wavefill { height: 100%; width: 0; background: #ffd84d; transition: width .15s; }
     #banner { left: 50%; top: 32%; transform: translateX(-50%); font-size: 34px; letter-spacing: 2px; opacity: 0; transition: opacity .3s; }
-    #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; }
+    #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; will-change: opacity; }
     .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
     .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
     .overlay p { margin: 4px 0; opacity: .9; }

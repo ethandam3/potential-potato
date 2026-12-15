@@ -87,6 +87,7 @@ function botMesh(i) {
 
 const bulletMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.14, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffe14d }), g.bullets.length);
 scene.add(bulletMesh);
+const bulletMatrix = new THREE.Matrix4();
 
 const tracers = Array.from({ length: 12 }, () => {
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
@@ -96,6 +97,7 @@ const tracers = Array.from({ length: 12 }, () => {
   return line;
 });
 let nextTracer = 0;
+const muzzle = new THREE.Vector3();
 
 // gun viewmodel, attached to the camera
 const gun = new THREE.Group(), gunMat = new THREE.MeshLambertMaterial({ color: 0x2b2f36, flatShading: true });
@@ -116,8 +118,10 @@ const $ = (id) => document.getElementById(id);
 const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
   wave: $("wavetext"), fill: $("wavefill"), banner: $("banner") };
 let bannerT = 0;
+if (!config.waveMode) $("wave").style.display = "none";
 const banner = (text, seconds = 2) => { hud.banner.textContent = text; bannerT = seconds; };
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v; };
 
 // ---------- input ----------
 const keys = new Set(), edges = { jump: false, shift: false, reload: false };
@@ -170,7 +174,10 @@ function restart() {
 const STEP = 1 / 120; // fixed simulation rate: the same jump every time, whatever the monitor's refresh rate
 let acc = 0, last = performance.now();
 const prev = { x: 0, y: 0, z: 0 };
-const savePrev = () => { prev.x = g.player.x; prev.y = g.player.y; prev.z = g.player.z; };
+const savePrev = () => {
+  prev.x = g.player.x; prev.y = g.player.y; prev.z = g.player.z;
+  for (const b of g.bots) { b.px = b.x; b.py = b.y; b.pz = b.z; }
+};
 savePrev();
 let shake = 0, hitT = 0, hurtT = 0, flashT = 0, kick = 0, fovNow = config.fov, eyeNow = 1.6;
 const frameMs = [];
@@ -201,7 +208,7 @@ function frame(now) {
 function handleEvents() {
   for (const e of g.events) {
     if (e.type === "shot") {
-      const t = tracers[nextTracer++ % tracers.length], from = flash.getWorldPosition(new THREE.Vector3());
+      const t = tracers[nextTracer++ % tracers.length], from = flash.getWorldPosition(muzzle);
       t.geometry.attributes.position.setXYZ(0, from.x, from.y, from.z);
       t.geometry.attributes.position.setXYZ(1, ...e.to);
       t.geometry.attributes.position.needsUpdate = true;
@@ -256,36 +263,38 @@ function render(alpha, dt) {
 
   g.bots.forEach((b, i) => {
     const m = botMesh(i);
+    if (!m.visible && !b.dead) { b.px = b.x; b.py = b.y; b.pz = b.z; } // just spawned: don't slide in from where it died
     m.visible = !b.dead;
     m.children[0].material = b.kind === "shooter" ? shooterMat : botMat; // pooled bots can change kind
-    m.position.set(b.x, b.y, b.z);
+    m.position.set(b.px + (b.x - b.px) * alpha, b.py + (b.y - b.py) * alpha, b.pz + (b.z - b.pz) * alpha);
     m.rotation.y = Math.atan2(-(p.x - b.x), -(p.z - b.z)); // face you
   });
   for (let i = g.bots.length; i < botMeshes.length; i++) botMeshes[i].visible = false;
 
-  const mat = new THREE.Matrix4();
   let n = 0;
-  for (const u of g.bullets) if (u.on) bulletMesh.setMatrixAt(n++, mat.makeTranslation(u.x, u.y, u.z));
+  for (const u of g.bullets) if (u.on) bulletMesh.setMatrixAt(n++, bulletMatrix.makeTranslation(u.x, u.y, u.z));
   bulletMesh.count = n;
   bulletMesh.instanceMatrix.needsUpdate = true;
-  for (const t of tracers) t.material.opacity = Math.max(0, t.material.opacity - dt * 12);
+  for (const t of tracers) {
+    t.material.opacity = Math.max(0, t.material.opacity - dt * 12);
+    t.visible = t.material.opacity > 0;
+  }
 
   hitT -= dt;
   hurtT -= dt;
-  hud.hit.style.opacity = Math.max(0, hitT / 0.15);
-  hud.hurt.style.opacity = Math.max(0, hurtT);
+  setStyle(hud.hit, "opacity", String(Math.max(0, hitT / 0.15).toFixed(2)));
+  setStyle(hud.hurt, "opacity", String(Math.max(0, hurtT).toFixed(2)));
   setText(hud.hp, `${Math.ceil(p.hp)} HP`);
   setText(hud.ammo, p.reloadT > 0 ? "reloading…" : `${p.ammo} / ${config.magSize}`);
   setText(hud.speed, `${hs.toFixed(1)} m/s`);
-  hud.speed.style.color = hs > config.runSpeed + 0.5 ? "#ffd84d" : "#fff";
+  setStyle(hud.speed, "color", hs > config.runSpeed + 0.5 ? "rgb(255, 216, 77)" : "rgb(255, 255, 255)");
   setText(hud.kills, `Kills ${g.kills}`);
   if (config.waveMode) {
     setText(hud.wave, g.wave ? `Wave ${g.wave} / ${config.waveCount} · ${g.waveTotal - g.waveKilled} left` : "Get ready…");
-    hud.fill.style.width = `${g.waveTotal ? (100 * g.waveKilled) / g.waveTotal : 0}%`;
+    setStyle(hud.fill, "width", `${g.waveTotal ? Math.round((100 * g.waveKilled) / g.waveTotal) : 0}%`);
   }
-  $("wave").style.display = config.waveMode ? "" : "none";
   bannerT -= dt;
-  hud.banner.style.opacity = bannerT > 0 ? 1 : 0;
+  setStyle(hud.banner, "opacity", bannerT > 0 ? "1" : "0");
   perfT -= dt;
   if (perfT <= 0) {
     perfT = 0.25;
