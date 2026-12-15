@@ -121,7 +121,27 @@ gun.scale.setScalar(0.65);
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
 const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
-  pulse: $("pulse"), stamina: $("stamina"), pips: [] };
+  pulse: $("pulse"), stamina: $("stamina"), pips: [], pipKey: "" };
+let flashPipsT = 0;
+
+// Stamina pips as arcs around the crosshair (SVG, radius 18 px). Layouts (config.hudPips): 0 an arc under the
+// crosshair, 1 a full ring, 2 brackets on both sides (each side shows every pip). Angles: 0° right, 90° down.
+function buildPips(n, layout) {
+  const arc = (a0, a1, cls) => {
+    const r = 18, p0 = [r * Math.cos((a0 * Math.PI) / 180), r * Math.sin((a0 * Math.PI) / 180)], p1 = [r * Math.cos((a1 * Math.PI) / 180), r * Math.sin((a1 * Math.PI) / 180)];
+    return `<path class="${cls}" pathLength="1" d="M${p0[0].toFixed(2)} ${p0[1].toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}"/>`;
+  };
+  const spans = []; // [start, end] per pip, per side
+  const lay = (center, span, gap, reverse) => {
+    const w = (span - gap * (n - 1)) / n;
+    for (let i = 0; i < n; i++) { const k = reverse ? n - 1 - i : i, a0 = center - span / 2 + k * (w + gap); (spans[i] ??= []).push([a0, a0 + w]); }
+  };
+  if (layout === 1) lay(90, 360 - 10, 10, false); // ring: pip 1 starts at the top and goes round clockwise
+  else if (layout === 2) { lay(180, 80, 8, false); lay(0, 80, 8, true); } // brackets: pip 1 at the bottom of each side
+  else lay(90, 110, 7, true); // arc under the crosshair, filling left to right
+  hud.stamina.innerHTML = spans.map((ss) => ss.map(([a, b]) => arc(a, b, "track") + arc(a, b, "fill")).join("")).join("");
+  hud.pips = spans.map((_, i) => [...hud.stamina.querySelectorAll(".fill")].slice(i * spans[0].length, (i + 1) * spans[0].length));
+}
 const bestWave = () => { try { return +localStorage.getItem("pp-best-wave") || 0; } catch { return 0; } };
 const saveBest = (w) => { try { localStorage.setItem("pp-best-wave", String(w)); } catch {} };
 
@@ -131,7 +151,14 @@ function sound(kind) {
   if (!audio) return;
   const t = audio.currentTime, gain = audio.createGain();
   gain.connect(audio.destination);
-  if (kind === "thump") {
+  if (kind === "tick") {
+    const o = audio.createOscillator();
+    o.type = "square";
+    o.frequency.setValueAtTime(1800, t);
+    gain.gain.setValueAtTime(0.12, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    o.connect(gain); o.start(t); o.stop(t + 0.05);
+  } else if (kind === "thump") {
     const o = audio.createOscillator();
     o.frequency.setValueAtTime(70, t);
     o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
@@ -156,7 +183,7 @@ const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v; };
 
 // ---------- input ----------
-const keys = new Set(), edges = { jump: false, shift: false, reload: false, melee: false };
+const keys = new Set(), edges = { jump: false, shift: false, crouch: false, reload: false, melee: false };
 let yaw = 0, pitch = 0, firing = false, started = false;
 const locked = () => testMode || document.pointerLockElement === canvas;
 const lock = () => { if (!testMode) canvas.requestPointerLock()?.catch?.(() => {}); };
@@ -168,6 +195,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyR") { if (g.player.dead) return restart(); edges.reload = true; }
   if (e.code === "Space") edges.jump = true;
   if (e.code === "ShiftLeft" || e.code === "ShiftRight") edges.shift = true;
+  if (e.code === "KeyC") edges.crouch = true;
   keys.add(e.code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -200,7 +228,7 @@ document.addEventListener("pointerlockchange", () => {
 const readInput = () => ({
   fwd: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
   side: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
-  jumpPressed: edges.jump, dashPressed: edges.shift, crouchHeld: keys.has("KeyC"),
+  jumpPressed: edges.jump, dashPressed: edges.shift, crouchHeld: keys.has("KeyC"), crouchPressed: edges.crouch,
   fire: firing, reloadPressed: edges.reload, meleePressed: edges.melee, yaw, pitch,
 });
 
@@ -235,7 +263,7 @@ function frame(now) {
       while (acc >= STEP) {
         savePrev();
         step(g, readInput(), STEP);
-        edges.jump = edges.shift = edges.reload = edges.melee = false;
+        edges.jump = edges.shift = edges.crouch = edges.reload = edges.melee = false;
         acc -= STEP;
       }
     }
@@ -274,6 +302,8 @@ function handleEvents() {
     } else if (e.type === "waveStart") { pulseT = 1; sound("thump"); } // no number: you just feel the next one coming
     else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; }
     else if (e.type === "dashJump") fovNow += 6;
+    else if (e.type === "lCancel") { flashPipsT = 0.15; sound("tick"); }
+    else if (e.type === "airDodge") { dipT = Math.max(dipT, 0.12); fovNow -= 4; }
     else if (e.type === "wallJump") { dust.position.set(e.x, e.y, e.z); dust.lookAt(camera.position); dustT = 0.35; sound("scuff"); }
     else if (e.type === "mantleJump") {
       if (config.juiceDip) dipT = 0.25;
@@ -345,12 +375,15 @@ function render(alpha, dt) {
   setText(hud.kills, `Kills ${g.kills}`);
   pulseT = Math.max(0, pulseT - dt * 0.8);
   setStyle(hud.pulse, "opacity", pulseT.toFixed(2));
-  if (hud.pips.length !== config.staminaMax) {
-    hud.stamina.innerHTML = "<i><b></b></i>".repeat(config.staminaMax);
-    hud.pips = [...hud.stamina.querySelectorAll("b")];
-  }
-  hud.stamina.classList.toggle("cue", p.jumpCue); // blue: a dash-jump or mantle jump is open right now
-  hud.pips.forEach((b, i) => setStyle(b, "transform", `scaleX(${Math.min(1, Math.max(0, p.stamina - i)).toFixed(2)})`));
+  const pipKey = `${config.staminaMax}:${config.hudPips}`;
+  if (hud.pipKey !== pipKey) { buildPips(config.staminaMax, Math.round(config.hudPips)); hud.pipKey = pipKey; }
+  flashPipsT -= dt;
+  hud.stamina.classList.toggle("cue", p.jumpCue); // blue + thicker: a dash-jump or mantle jump is open right now
+  hud.stamina.classList.toggle("flash", flashPipsT > 0); // white + thick: L-cancel landed
+  hud.pips.forEach((els, i) => {
+    const dash = `${Math.min(1, Math.max(0, p.stamina - i)).toFixed(2)} 1`;
+    for (const el of els) if (el.dataset.d !== dash) { el.dataset.d = dash; el.setAttribute("stroke-dasharray", dash); }
+  });
   perfT -= dt;
   if (perfT <= 0) {
     perfT = 0.25;
@@ -392,7 +425,7 @@ function buildPanel() {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
     const whole = ["airJumps", "magSize", "botCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "shooterRampWaves",
-      "staminaMax", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
+      "staminaMax", "hudPips", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
     const step = whole.includes(key) ? 1 : max / 300; // counts and switches stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");

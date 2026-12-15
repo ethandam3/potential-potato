@@ -24,6 +24,7 @@ export function resetRun(g) {
     stamina: c.staminaMax, jumpCue: false, sliding: false, slideDecel: 0, slideArmed: false, crouched: false, prevFwd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
     meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0, wallJumps: 0, wallFatigue: 0,
+    dodgeReady: true, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
   };
   g.kills = 0;
   g.bots = [];
@@ -61,7 +62,7 @@ function stepWaves(g, dt) {
 
 export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : p.crouched ? CROUCH_EYE : EYE);
 
-// input: { fwd, side (−1..1), jumpPressed, dashPressed (Shift), crouchHeld (C: crouch/slide), fire, reloadPressed, meleePressed, yaw, pitch }
+// input: { fwd, side (−1..1), jumpPressed, dashPressed (Shift), crouchHeld + crouchPressed (C: crouch/slide/dodge/L-cancel), fire, reloadPressed, meleePressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
   if (g.cfg.waveMode) stepWaves(g, dt);
@@ -88,6 +89,7 @@ function stepPlayer(g, inp, dt) {
     stepMantle(g, p, inp, fx, fz, dt);
     return stepGun(g, inp, dt);
   }
+  const wasGrounded = p.grounded;
   let wx = fx * inp.fwd + Math.cos(p.yaw) * inp.side, wz = fz * inp.fwd - Math.sin(p.yaw) * inp.side;
   const wl = Math.hypot(wx, wz);
   if (wl > 0) { wx /= wl; wz /= wl; }
@@ -152,6 +154,20 @@ function stepPlayer(g, inp, dt) {
     if (p.dashT <= 0) endDash(g, p);
   }
 
+  // C press. During a ground dash: cancel it into a slide. In the air, high up: a dodge (break the line a
+  // shooter is leading). Just before or just after touchdown: an L-cancel (a faster landing slide).
+  if (inp.crouchPressed && !jumped) {
+    if (p.dashT > 0 && p.dashGround) {
+      endDash(g, p);
+      startSlide(g, p, Math.hypot(p.vx, p.vz), fx, fz);
+      g.events.push({ type: "dashCancel" });
+    } else if (!p.grounded) {
+      if (timeToLand(g, p) <= c.lCancelBefore) p.lCancelArm = c.lCancelBefore + 2 * dt;
+      else if (p.dodgeReady && p.stamina >= c.dodgeCost) airDodge(g, p);
+    } else if (p.landT <= c.lCancelAfter && !p.lCancelDone) lCancel(g, p, fx, fz);
+  }
+  p.lCancelArm = Math.max(0, p.lCancelArm - dt);
+
   // Holding C on the ground: slide if you came in fast (out of a dash, a landing) or tapped W while
   // crouched; otherwise crouch. Slide length grows with entry speed, with diminishing returns.
   hs = Math.hypot(p.vx, p.vz);
@@ -190,7 +206,11 @@ function stepPlayer(g, inp, dt) {
   // wall slide: falling while pushing into a wall caps your fall; your speed along the wall is untouched
   if (wall && !jumped && p.vy < -c.wallSlideFall && wl > 0 && wx * wall.nx + wz * wall.nz < -0.3 * Math.hypot(wall.nx, wall.nz)) p.vy = -c.wallSlideFall;
   moveBody(g, p, dt);
-  if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; p.wallJumps = 0; p.wallFatigue = 0; }
+  if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; p.dodgeReady = true; p.wallJumps = 0; p.wallFatigue = 0; }
+  if (p.grounded && !wasGrounded) { // touchdown
+    Object.assign(p, { landT: 0, landSpeed: hs, lCancelDone: false });
+    if (p.lCancelArm > 0) lCancel(g, p, fx, fz);
+  } else if (p.grounded) p.landT += dt;
   else { p.sliding = false; p.crouched = false; p.slideArmed = true; p.h = BODY_H; }
   p.jumpCue = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
 
@@ -224,6 +244,32 @@ function startSlide(g, p, entry, fx, fz) {
   p.slideDecel = (v0 * v0 - c.slideEndSpeed ** 2) / (2 * slideDistance(c, entry)); // stops right at slideDistance on flat ground
   Object.assign(p, { sliding: true, crouched: false, slideArmed: false });
   g.events.push({ type: "slide" });
+}
+
+// Seconds until your feet reach the ground below, falling under gravity from your current vertical speed.
+function timeToLand(g, p) {
+  const h = p.y - groundBelow(g, p), G = g.cfg.gravity;
+  return h <= 0 ? 0 : (p.vy + Math.sqrt(p.vy * p.vy + 2 * G * h)) / G;
+}
+
+// Air dodge (½ pip, once per airtime): cut your sideways speed and/or slam down, so a shot led along your path misses.
+function airDodge(g, p) {
+  const c = g.cfg, k = 1 - c.dodgeBrake;
+  if (p.dashT > 0) endDash(g, p);
+  p.vx *= k;
+  p.vz *= k;
+  p.vy = Math.min(p.vy, -c.dodgeSlam);
+  p.stamina -= c.dodgeCost;
+  p.dodgeReady = false;
+  g.events.push({ type: "airDodge" });
+}
+
+// L-cancel: C pressed in the window around touchdown turns the landing into a slide with a speed kick.
+function lCancel(g, p, fx, fz) {
+  const hs = Math.max(Math.hypot(p.vx, p.vz), p.landSpeed);
+  startSlide(g, p, hs + g.cfg.lCancelBoost, fx, fz); // sets your speed to entry + kick, in the direction you're moving
+  Object.assign(p, { lCancelDone: true, lCancelArm: 0 });
+  g.events.push({ type: "lCancel" });
 }
 
 // ---------- walls ----------
@@ -504,10 +550,12 @@ function stepBot(g, b, dt) {
   const d = Math.hypot(ax, ay, az);
   if (rayWorld(g, ox, oy, oz, ax / d, ay / d, az / d, d) < d) return; // no line of sight: hold fire
   b.fireCd = (0.8 + Math.random() * 0.4) / c.botFireRate;
-  const s = c.botSpread;
-  ax = ax / d + (Math.random() - 0.5) * 2 * s;
-  ay = ay / d + (Math.random() - 0.5) * 2 * s;
-  az = az / d + (Math.random() - 0.5) * 2 * s;
+  const s = c.botSpread, lead = (c.botLead * d) / c.botBulletSpeed; // aim partly where you'll be when the shot arrives
+  ax += p.vx * lead; ay += p.vy * lead; az += p.vz * lead;
+  const ad = Math.hypot(ax, ay, az);
+  ax = ax / ad + (Math.random() - 0.5) * 2 * s;
+  ay = ay / ad + (Math.random() - 0.5) * 2 * s;
+  az = az / ad + (Math.random() - 0.5) * 2 * s;
   const al = Math.hypot(ax, ay, az), bullet = g.bullets.find((u) => !u.on);
   if (!bullet) return;
   Object.assign(bullet, {

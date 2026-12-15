@@ -19,10 +19,13 @@
     #speed { left: 50%; bottom: 20px; transform: translateX(-50%); font-size: 16px; opacity: .85; }
     #kills { right: 24px; top: 16px; font-size: 18px; }
     #perf { left: 12px; top: 10px; font-size: 12px; opacity: .8; }
-    #stamina { left: 50%; top: calc(50% + 22px); transform: translateX(-50%); display: flex; gap: 4px; }
-    #stamina i { width: 18px; height: 4px; background: #0006; border-radius: 2px; overflow: hidden; }
-    #stamina b { display: block; height: 100%; background: #fff; transform-origin: left; }
-    #stamina.cue b { background: #4db8ff; box-shadow: 0 0 6px #4db8ff; }
+    /* stamina pips hug the crosshair; the cue and flash change thickness and brightness too, not just colour */
+    #stamina { left: 50%; top: 50%; width: 80px; height: 80px; margin: -40px; overflow: visible; }
+    #stamina path { fill: none; stroke-linecap: butt; }
+    #stamina .track { stroke: #0008; stroke-width: 3.5; }
+    #stamina .fill { stroke: #fff; stroke-width: 2.5; }
+    #stamina.cue .fill { stroke: #4db8ff; stroke-width: 4; filter: drop-shadow(0 0 2px #4db8ff); }
+    #stamina.flash .fill { stroke: #fff; stroke-width: 5; filter: drop-shadow(0 0 3px #fff); }
     #deadbar { width: 320px; height: 10px; margin: 10px auto 4px; background: #0008; border-radius: 5px; overflow: hidden; }
     #deadFill { height: 100%; width: 0; background: #ffd84d; }
     #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; will-change: opacity; }
@@ -42,7 +45,7 @@
   <div id="hitmarker" class="hud"></div>
   <div id="hurt" class="hud"></div>
   <div id="pulse" class="hud"></div>
-  <div id="stamina" class="hud"></div>
+  <svg id="stamina" class="hud" viewBox="-40 -40 80 80"></svg>
   <div id="hp" class="hud"></div>
   <div id="ammo" class="hud"></div>
   <div id="speed" class="hud"></div>
@@ -52,7 +55,8 @@
     <h1>potential-potato</h1>
     <p><b>Click to play</b></p>
     <p>WASD move · Space jump / double jump / wall jump · Shift dash (aim down in the air to slam) · C hold: crouch, or slide when moving fast</p>
-    <p>C + tap W: slide · Jump while the stamina bar is blue: dash-jump / mantle jump · Push into a wall while falling: wall slide</p>
+    <p>C + tap W: slide · C high in the air: dodge (½ pip) · C just as you land: L-cancel (faster slide) · C during a dash: cancel into a slide</p>
+    <p>Jump while the stamina pips are blue: dash-jump / mantle jump · Push into a wall while falling: wall slide</p>
     <p>Mouse aim + shoot · Right-click melee (knocks robots back) · R reload · T tuning panel · Esc pause</p>
     <p>Jump into a ledge while holding W to mantle up; jump again at the top to launch, or hold C to slide off it.</p>
     <p>The robots don't stop coming. Orange ones rush you, purple ones shoot.</p>

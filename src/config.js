@@ -43,6 +43,14 @@ export const config = {
   slideMinSpeed: 5,      // a landing or dash needs this much speed to turn into a slide
   slideEndSpeed: 3,
 
+  // C in the air: a press well above the ground dodges, one just as you land L-cancels
+  dodgeCost: 0.5,        // stamina, once per airtime (Deadlock's down dash: ½ bar)
+  dodgeBrake: 0.4,       // share of your sideways speed the dodge removes...
+  dodgeSlam: 10,         // ...and how fast it sends you down (m/s)
+  lCancelBefore: 0.1,    // the L-cancel window: this long before touchdown...
+  lCancelAfter: 0.05,    // ...to this long after
+  lCancelBoost: 1.5,     // extra speed on the landing slide
+
   // walls: Space next to a wall in the air wall-jumps (before your double jump); falling into a wall slides down it
   wallDetect: 2,         // how the push direction is found: 0 ray along velocity, 1 summed ray fan, 2 closest point (Deadlock)
   wallReach: 0.35,       // how far off a wall still counts
@@ -76,6 +84,7 @@ export const config = {
   botBulletSpeed: 22,
   botDamage: 8,
   botSpread: 0.05,
+  botLead: 0.6,          // shooters aim this much of the way to where you'll be (0 at you, 1 a perfect lead)
   botJumpRate: 0.3,      // random hops per second
   botRespawn: 2,
 
@@ -126,6 +135,7 @@ export const config = {
   fov: 100,
   fovKick: 12,           // extra field of view at top speed
   sensitivity: 0.0022,
+  hudPips: 0,            // stamina pips around the crosshair: 0 arc under it, 1 full ring, 2 side brackets
   juiceDip: 1,           // mantle jump feel, each switchable (0 off): camera dip + kick, FOV punch, whoosh
   juiceFov: 1,
   juiceSound: 1,
@@ -146,4 +156,10 @@ export const presets = {
   "Mantle Carry": { mantleJumpVel: 7, mantleJumpSpeed: 4, mantleJumpKeep: 1 },   // +1.7 m / 12.0 m / clears all (default)
   // wall detection (what edges do emerges from each; see bench/edgeboost.mjs)
   "Wall ray": { wallDetect: 0 }, "Wall fan": { wallDetect: 1 }, "Wall closest": { wallDetect: 2 },
+  // air dodge (C high up in the air); see bench/airdodge.mjs
+  "Dodge brake": { dodgeBrake: 0.7, dodgeSlam: 0 }, "Dodge slam": { dodgeBrake: 0, dodgeSlam: 16 }, "Dodge both": { dodgeBrake: 0.4, dodgeSlam: 10 },
+  // L-cancel speed kick
+  "L-cancel +1": { lCancelBoost: 1 }, "L-cancel +1.5": { lCancelBoost: 1.5 }, "L-cancel +3": { lCancelBoost: 3 },
+  // stamina pips around the crosshair
+  "Pips arc": { hudPips: 0 }, "Pips ring": { hudPips: 1 }, "Pips brackets": { hudPips: 2 },
 };

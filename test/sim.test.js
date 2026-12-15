@@ -445,3 +445,91 @@ test("feature, keep it: a melee in the air adds the lunge to your speed", () => 
   run(g, 1, { meleePressed: true });
   assert.ok(speed(p) >= before + config.meleeLunge * 0.95, `air melee: ${before.toFixed(1)} → ${speed(p).toFixed(1)} m/s`);
 });
+
+test("air dodge: C high in the air cuts sideways speed and drops you, for ½ pip, once per airtime", () => {
+  const g = game(), p = g.player;
+  run(g, 5);
+  Object.assign(p, { y: 8, vx: 10, vz: 0, vy: 0, grounded: false, coyote: 0 });
+  const st = p.stamina;
+  run(g, 1, { crouchPressed: true, crouchHeld: true });
+  assert.ok(Math.abs(p.vx - 10 * (1 - config.dodgeBrake)) < 0.2, `vx ${p.vx}`);
+  assert.ok(p.vy <= -config.dodgeSlam + 0.1, `vy ${p.vy}`);
+  assert.ok(Math.abs(st - p.stamina - config.dodgeCost) < 0.02, "wrong cost");
+  const vx = p.vx;
+  run(g, 1, { crouchPressed: true });
+  assert.ok(Math.abs(p.vx - vx) < 0.05, "dodged twice in one airtime");
+});
+
+test("L-cancel: C just before touchdown gives a faster landing slide; too early is a dodge instead", () => {
+  const land = (pressAtHeight) => {
+    const g = game(), p = g.player;
+    run(g, 5);
+    Object.assign(p, { y: 3, vx: 9, vz: 0, vy: 0, grounded: false, coyote: 0 });
+    let pressed = false, lc = false, dodged = false;
+    for (let i = 0; i < 240 && !(p.grounded && i > 2 && pressed); i++) {
+      const press = !pressed && p.y <= pressAtHeight;
+      if (press) pressed = true;
+      step(g, { ...idle, fwd: 0, crouchPressed: press, crouchHeld: pressed }, 1 / 120);
+      lc ||= g.events.some((e) => e.type === "lCancel");
+      dodged ||= g.events.some((e) => e.type === "airDodge");
+      g.events.length = 0;
+    }
+    return { lc, dodged, speed: speed(p), sliding: p.sliding };
+  };
+  const late = land(0.15), early = land(2.5);
+  assert.ok(late.lc && !late.dodged && late.sliding, `late press: ${JSON.stringify(late)}`);
+  assert.ok(late.speed > 9 + config.lCancelBoost * 0.8, `L-cancel slide at ${late.speed.toFixed(2)} m/s`);
+  assert.ok(early.dodged && !early.lc, `early press: ${JSON.stringify(early)}`);
+});
+
+test("L-cancel also counts a C press just after touchdown, not a late one", () => {
+  const after = (ticks) => {
+    const g = game(), p = g.player;
+    run(g, 5);
+    Object.assign(p, { y: 0.3, vx: 9, vz: 0, vy: -3, grounded: false, coyote: 0 });
+    while (!p.grounded) run(g, 1);
+    run(g, ticks);
+    step(g, { ...idle, crouchPressed: true, crouchHeld: true }, 1 / 120);
+    return g.events.some((e) => e.type === "lCancel");
+  };
+  assert.equal(after(2), true, "a press 2 ticks after landing should count");
+  assert.equal(after(Math.ceil(config.lCancelAfter * 120) + 4), false, "a late press counted");
+});
+
+test("C during a ground dash cancels it into a slide", () => {
+  const g = game(), p = g.player;
+  run(g, 5);
+  run(g, 1, { fwd: 1, dashPressed: true });
+  run(g, 5, { fwd: 1 });
+  run(g, 1, { fwd: 1, crouchPressed: true, crouchHeld: true });
+  assert.ok(p.dashT <= 0 && p.sliding, `dashT ${p.dashT}, sliding ${p.sliding}`);
+  assert.ok(speed(p) < config.dashDistance / config.dashTime - 5, "still at burst speed");
+});
+
+test("slide-hops: holding C through jumps never fires a dodge", () => {
+  const g = game(), p = g.player;
+  run(g, 5);
+  run(g, 180, { fwd: 1 });
+  run(g, 1, { fwd: 1, jumpPressed: true, crouchPressed: true, crouchHeld: true });
+  const st = p.stamina;
+  run(g, 360, (i, q) => ({ fwd: 1, crouchHeld: true, jumpPressed: q.sliding && i % 40 === 0 }));
+  assert.ok(p.stamina >= st - 1e-9, "a held C cost stamina");
+});
+
+test("shooters lead you: with botLead 1 the shot aims ahead of where you're moving", () => {
+  const aimAhead = (botLead) => {
+    const g = game({ botCount: 1, botLead, botSpread: 0, botFireRate: 50 }), p = g.player, b = g.bots[0];
+    run(g, 5);
+    Object.assign(b, { x: 0, z: -15, vx: 0, vz: 0, fireCd: 0.05 }); // its first shot normally waits 0.5-1.5 s
+    Object.assign(p, { x: 0, z: 0, vx: 8, vz: 0 });
+    for (let i = 0; i < 120; i++) {
+      step(g, { ...idle, side: 1, yaw: 0 }, 1 / 120);
+      const u = g.bullets.find((u) => u.on);
+      if (u) return u.vx / Math.hypot(u.vx, u.vz) - (p.x - u.x) / Math.hypot(p.x - u.x, p.z - u.z);
+    }
+    return null;
+  };
+  const led = aimAhead(1), plain = aimAhead(0);
+  assert.ok(led !== null && plain !== null, "no shot fired");
+  assert.ok(led > plain + 0.1, `led ${led?.toFixed(3)} vs plain ${plain?.toFixed(3)}`);
+});
