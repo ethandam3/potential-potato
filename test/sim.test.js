@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { config } from "../src/config.js";
+import { arenas } from "../src/arena.js";
 import { createGame, step, resetRun, slideDistance, eyeHeight } from "../src/sim.js";
 
 const DT = 1 / 120;
@@ -602,4 +603,41 @@ test("bullet time: Q in the air slows the world to a quarter and you to half, bu
   assert.ok(Math.abs(st - p.stamina - 0.1 / config.btDrain) < 0.01, `drained ${(st - p.stamina).toFixed(3)}`);
   run(g, 1200, { slowHeld: true });
   assert.equal(p.bt, false, "still slow after landing or running dry");
+});
+
+test("Incline v2: mantle jumps climb the Slopes to the cliff top, faster than plain jumps", () => {
+  const climb = (mantleJumps) => {
+    const g = createGame({ ...config, botCount: 0, waveMode: false }, arenas.incline), p = g.player;
+    Object.assign(p, { x: -35, y: 0, z: -4 });
+    for (let t = 0; t < 120 * 8; t++) {
+      const press = mantleJumps ? (p.grounded && p.z > -0.5 && p.y < 0.1) || (p.mantleT > 0 && p.jumpCue) : p.grounded && t % 30 === 0;
+      step(g, { ...idle, fwd: 1, yaw: Math.PI, jumpPressed: press }, DT); // yaw π faces +z, up the hill
+      g.events.length = 0;
+      if (p.grounded && p.y >= 12) return t * DT;
+    }
+    return Infinity;
+  };
+  const fast = climb(true), plain = climb(false);
+  assert.ok(fast < 4, `mantle-jump climb took ${fast.toFixed(2)} s`);
+  assert.ok(fast < plain, `mantle jumps ${fast.toFixed(2)} s vs plain ${plain.toFixed(2)} s`);
+});
+
+test("Incline v2: alternating wall jumps get you onto the alley roof; jumping alone doesn't", () => {
+  const roof = (wallJumps) => {
+    const g = createGame({ ...config, botCount: 0, waveMode: false }, arenas.incline), p = g.player;
+    Object.assign(p, { x: 11.25, y: 0, z: -35.5 }); // in the 2.5 m gap
+    let face = 1;
+    for (let t = 0; t < 120 * 8; t++) {
+      const inp = { ...idle, fwd: 1, yaw: face > 0 ? -Math.PI / 2 : Math.PI / 2 };
+      if (t === 5) inp.jumpPressed = true;
+      else if (wallJumps && !p.grounded && p.vy < 1.5 && p.mantleT <= 0) inp.jumpPressed = true;
+      step(g, inp, DT);
+      if (g.events.some((e) => e.type === "wallJump")) face = -face;
+      g.events.length = 0;
+      if (p.grounded && p.y > 7.5) return true;
+    }
+    return false;
+  };
+  assert.equal(roof(true), true, "wall jumps didn't reach the roof");
+  assert.equal(roof(false), false, "a plain jump reached the roof");
 });

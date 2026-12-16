@@ -75,8 +75,15 @@ const incline = {
     box(-4, -0.5, -20, 4, 0, -10), // bridge across
     box(-12, 0, 5, 2, 5, 9),       // city steps landing
     box(-35, 12, 24, -28, 14, 31), box(28, 12, 20, 34, 15, 26), box(-16, 12, 30, -10, 13.2, 31), // overlook cover, off the view line
-    box(8, 0, -6, 14, 3, 0), box(-18, 0, -4, -14, 6, 0), box(20, 0, 2, 22, 7, 4), // riverfront buildings
+    box(8, 0, -6, 14, 3, 0), box(-18, 0, 6, -14, 6, 10), box(20, 0, 2, 22, 7, 4), // riverfront buildings (v2: the -18 one moved back by the steps, out of the pillars' boost lane)
     box(-30, 0, -34, -20, 8, -26), box(16, 0, -36, 28, 5, -28), box(-4, 0, -32, 4, 2, -26), // downtown
+    // v2 (Dec 2026): a spot built for each move, and sightlines so cliff-top robots can see the fight
+    box(-19, 11, 11, -11, 12, 15), box(11, 11, 11, 19, 12, 15), // Grandview balconies, jutting 4 m off the cliff
+    box(-39, 0, 3, -31, 2.4, 15), box(-39, 0, 6, -31, 4.8, 15), box(-39, 0, 9, -31, 7.2, 15), box(-39, 0, 12, -31, 9.6, 15), // the Slopes: hillside houses, a mantle-jump staircase up the cliff
+    ...[-28, -20, -12, 10, 28].map((x) => box(x - 0.5, 0, -9, x + 0.5, 6, -8)), // promenade pillars: edge-boost corners along the riverbank; a boost throws you diagonally up the riverfront, so keep that lane clear
+    box(6, 0, -38, 10, 8, -33), box(12.5, 0, -38, 15.5, 8, -33), // wall-jump alley: two 8 m towers 2.5 m apart (fatigue caps wall jumps near 6.4 m; a mantle takes you onto the roof)
+    box(-29, 0, -25, -19, 2, -21), // landing roof for the west-incline launch
+    box(18, -0.5, -20, 24, 0, -10), // second bridge
   ],
   ramps: [
     { axis: "z", a0: -5, a1: 15, b0: -26, b1: -22, h0: 0, h1: 12 }, // west incline
@@ -85,7 +92,7 @@ const incline = {
     { axis: "z", a0: 9, a1: 15, b0: -2, b1: 2, h0: 5, h1: 12 },     // flight 2
   ],
   playerSpawn: [0, 0, -3],
-  botSpawns: [[-30, 12, 35], [0, 12, 36], [30, 12, 35], [-30, 0, -36], [20, 0, -24], [-32, 0, 0], [32, 0, 6], [0, 0, -38]],
+  botSpawns: [[-15, 12, 12.5], [15, 12, 12.5], [6, 12, 17], [8, 8, -35.5], [-34, 0, -23], [36, 0, -36], [-36, 0, -6], [36, 0, 6]], // balconies, cliff edge, alley roof, downtown, riverfront ends
 };
 
 // Carrie Furnaces: two blast-furnace towers, catwalks between them, and an ore-bridge crane spanning the yard.
