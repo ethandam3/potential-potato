@@ -29,7 +29,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(config.fov, innerWidth / innerHeight, 0.05, 300);
 camera.rotation.order = "YXZ";
 scene.add(camera);
-const worldMeshes = buildWorld(scene, arena, params.get("style")); // ?style=flat|materials|cel: the look drafts (src/style.js)
+const worldMeshes = buildWorld(scene, arena, params.get("style"), renderer); // ?style=flat|materials|cel: the look drafts (src/style.js)
 window.__affordanceCells = (cols, rows) => affordanceCells(camera, worldMeshes, arena, cols, rows); // the readability test's answer key
 
 const botGeo = new THREE.BoxGeometry(1, 1.8, 1), visorGeo = new THREE.BoxGeometry(0.7, 0.25, 0.12);
