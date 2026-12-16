@@ -34,6 +34,7 @@
     #deadbar { width: 320px; height: 10px; margin: 10px auto 4px; background: #0008; border-radius: 5px; overflow: hidden; }
     #deadFill { height: 100%; width: 0; background: #ffd84d; }
     #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; will-change: opacity; }
+    #hurtdir { left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px; opacity: 0; will-change: opacity, transform; }
     #pulse { inset: 0; box-shadow: inset 0 0 220px 30px #600; opacity: 0; will-change: opacity; }
     .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
     .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
@@ -50,6 +51,7 @@
   <div id="hitmarker" class="hud"></div>
   <div id="hurt" class="hud"></div>
   <div id="pulse" class="hud"></div>
+  <svg id="hurtdir" class="hud" viewBox="-110 -110 220 220"><path d="M-38.0 -91.7A99 99 0 0 1 38.0 -91.7" fill="none" stroke="#ff2a2a" stroke-width="9" stroke-linecap="round"/></svg>
   <svg id="stamina" class="hud" viewBox="-40 -40 80 80"></svg>
   <div id="hp" class="hud"></div>
   <div id="ammo" class="hud"></div>
@@ -68,7 +70,7 @@
     <p>Bunny hop: jump again right as you land. Turn the mouse while holding A or D in the air to build speed.</p>
   </div>
   <div id="pause" class="overlay hidden"><h1>Paused</h1><p>Click to resume</p></div>
-  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><div id="deadbar"><div id="deadFill"></div></div><p id="deadBest"></p><p>Press R to restart</p></div>
+  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><div id="deadbar"><div id="deadFill"></div></div><p id="deadBest"></p><p id="deadStyle"></p><p>Press R to restart</p></div>
   <div id="panel" class="hidden"></div>
   <script type="module" src="./src/main.js"></script>
 </body>

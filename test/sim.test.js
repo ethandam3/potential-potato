@@ -321,7 +321,7 @@ test("waves: a swarm trickles in, each wave is bigger, and they never end", () =
     run(g, 20);
   }
   assert.ok(g.wave > 14, `stuck at wave ${g.wave}`);
-  assert.deepEqual(sizes.slice(0, 3), [6, 10, 14]);
+  assert.deepEqual(sizes.slice(0, 3), [config.waveBase, config.waveBase + config.waveGrowth, config.waveBase + 2 * config.waveGrowth]);
   assert.ok(sizes[13] > config.swarmMax, "waves stopped growing");
   assert.ok(g.bots.length <= config.swarmMax, `bot pool grew to ${g.bots.length}`);
   assert.ok(g.rusherScale > 1.4, "rushers didn't speed up");
@@ -544,4 +544,42 @@ test("a move without the stamina for it says so (noStamina), and doesn't happen"
   Object.assign(p, { y: 8, grounded: false, coyote: 0, stamina: 0.2 });
   step(g, { ...idle, crouchPressed: true }, DT);
   assert.ok(g.events.some((e) => e.type === "noStamina"), "dodge with 0.2 stamina");
+});
+
+test("shooters wind up (glow + botWindup event) and only fire botWindup seconds later", () => {
+  const g = game({ botCount: 1, botSpread: 0 }), b = g.bots[0];
+  run(g, 5);
+  Object.assign(b, { x: 0, z: -15, vx: 0, vz: 0, fireCd: 0 });
+  let windAt = null, shotAt = null;
+  for (let i = 0; i < 120 && shotAt === null; i++) {
+    step(g, idle, DT);
+    if (windAt === null && g.events.some((e) => e.type === "botWindup")) windAt = i;
+    if (g.events.some((e) => e.type === "botShot")) shotAt = i;
+    g.events.length = 0;
+  }
+  assert.ok(windAt !== null && shotAt !== null, "no wind-up or no shot");
+  assert.ok(Math.abs((shotAt - windAt) * DT - config.botWindup) < 0.02, `fired ${((shotAt - windAt) * DT).toFixed(3)} s after winding up`);
+});
+
+test("getting hurt says where it came from", () => {
+  const g = game({ botCount: 1, waveMode: false }), p = g.player, b = g.bots[0];
+  run(g, 5);
+  Object.assign(b, { kind: "rusher", x: p.x + 1, z: p.z, vx: 0, vz: 0, hitCd: 0, y: p.y });
+  let hurt = null;
+  for (let i = 0; i < 30 && !hurt; i++) { step(g, idle, DT); hurt = g.events.find((e) => e.type === "hurt"); g.events.length = 0; }
+  assert.ok(hurt && hurt.dx > 0.9, `hurt ${JSON.stringify(hurt)}`); // the rusher is on +x
+});
+
+test("speed pays: a shot at the soft cap does +50%, and an air kill at top speed scores triple style", () => {
+  const g = game({ botCount: 1, spread: 0 }), p = g.player, b = g.bots[0];
+  run(g, 5);
+  Object.assign(b, { x: 0, z: -6, vx: 0, vz: 0, fireCd: 9, hp: config.botHp, y: 0 });
+  Object.assign(p, { vx: config.softCap, vz: 0 });
+  step(g, { ...idle, fire: true }, DT);
+  assert.ok(config.botHp - b.hp > config.damage * (1 + config.speedDamageBonus * 0.85), `took ${config.botHp - b.hp}`); // friction trims a little speed in the same tick
+  Object.assign(b, { hp: 1, dead: false, x: 0, z: -6, y: 3 }); // level with you, since you shoot from 3 m up
+  Object.assign(p, { vx: config.softCap, vz: 0, y: 3, grounded: false, fireCd: 0 });
+  const before = g.style;
+  step(g, { ...idle, fire: true }, DT);
+  assert.equal(g.style - before, 300, `style +${g.style - before}`);
 });

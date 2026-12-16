@@ -29,7 +29,7 @@ export function resetRun(g) {
   g.kills = 0;
   g.bots = [];
   // waves (endless): wave 0 is the short calm before wave 1; toSpawn trickles in so a swarm arrives over a few seconds
-  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay });
+  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay, style: 0 });
   if (!c.waveMode) for (let i = 0; i < c.botCount; i++) g.bots.push(spawnBot(g, {}, "shooter"));
   for (const b of g.bullets) b.on = false;
   g.events.push({ type: "reset" });
@@ -56,7 +56,7 @@ function stepWaves(g, dt) {
   g.waveTotal = g.toSpawn = c.waveBase + c.waveGrowth * (g.wave - 1); // endless: no last wave
   g.rusherScale = Math.min(c.rusherSpeedMax, 1 + c.rusherSpeedGrowth * (g.wave - 1));
   g.waveKilled = 0;
-  g.breakT = c.waveBreak;
+  g.breakT = g.wave < c.earlyWaves ? c.earlyBreak : c.waveBreak;
   g.events.push({ type: "waveStart", wave: g.wave });
 }
 
@@ -90,6 +90,7 @@ function stepPlayer(g, inp, dt) {
     return stepGun(g, inp, dt);
   }
   const wasGrounded = p.grounded;
+  p.fallSpeed = p.vy;
   let wx = fx * inp.fwd + Math.cos(p.yaw) * inp.side, wz = fz * inp.fwd - Math.sin(p.yaw) * inp.side;
   const wl = Math.hypot(wx, wz);
   if (wl > 0) { wx /= wl; wz /= wl; }
@@ -210,6 +211,7 @@ function stepPlayer(g, inp, dt) {
   if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; p.dodgeReady = true; p.wallJumps = 0; p.wallFatigue = 0; }
   if (p.grounded && !wasGrounded) { // touchdown
     Object.assign(p, { landT: 0, landSpeed: hs, lCancelDone: false });
+    g.events.push({ type: "land", hard: Math.min(1, -p.fallSpeed / 15) });
     if (p.lCancelArm > 0) lCancel(g, p, fx, fz);
   } else if (p.grounded) p.landT += dt;
   else { p.sliding = false; p.crouched = false; p.slideArmed = true; p.h = BODY_H; }
@@ -415,14 +417,23 @@ function melee(g, p, fx, fz) {
   g.events.push({ type: "melee", hits });
 }
 
+// 0 at run speed or slower, 1 at the soft cap: how much of the speed bonus you've earned
+export function speedShare(g) {
+  const c = g.cfg, p = g.player;
+  return Math.min(1, Math.max(0, (Math.hypot(p.vx, p.vz) - c.runSpeed) / (c.softCap - c.runSpeed)));
+}
+
 function damageBot(g, b, dmg) {
   const c = g.cfg;
   b.hp -= dmg;
   const kill = b.hp <= 0;
   if (kill) {
+    const p = g.player;
     b.dead = true;
     b.respawnT = c.botRespawn;
     g.kills++;
+    // style: 100 a kill, up to ×2 at top speed, ×1.5 in the air, ×1.25 sliding (shown only on the death screen)
+    g.style += Math.round(100 * (1 + speedShare(g)) * (p.grounded ? 1 : 1.5) * (p.sliding ? 1.25 : 1));
     if (c.waveMode && ++g.waveKilled === g.waveTotal) g.events.push({ type: "waveClear", wave: g.wave });
   }
   g.hitstop = Math.max(g.hitstop, kill ? c.hitstopKill : c.hitstopHit);
@@ -500,7 +511,7 @@ function stepGun(g, inp, dt) {
   p.recoil += c.recoilKick;
   const to = t === Infinity ? 200 : t;
   g.events.push({ type: "shot", to: [ox + dx * to, oy + dy * to, oz + dz * to], hit: hitBot ? "bot" : t < Infinity ? "world" : null });
-  if (hitBot) damageBot(g, hitBot, c.damage);
+  if (hitBot) damageBot(g, hitBot, c.damage * (1 + c.speedDamageBonus * speedShare(g)));
 }
 
 // ---------- bots ----------
@@ -512,7 +523,7 @@ function spawnBot(g, b, kind) {
   return Object.assign(b, {
     x: x + jitter(), y, z: z + jitter(), vx: 0, vy: 0, vz: 0, r: BOT_R, h: BODY_H, grounded: false, kind, hitCd: 0, stunT: 0,
     hp: kind === "rusher" ? c.rusherHp : c.botHp, dead: false, respawnT: 0, fireCd: 0.5 + Math.random(),
-    strafe: Math.random() < 0.5 ? -1 : 1, strafeT: 1, blocked: false,
+    strafe: Math.random() < 0.5 ? -1 : 1, strafeT: 1, blocked: false, wind: -1,
   });
 }
 
@@ -549,7 +560,12 @@ function stepBot(g, b, dt) {
   const ox = b.x, oy = b.y + EYE, oz = b.z;
   let ax = p.x - ox, ay = p.y + 1.1 - oy, az = p.z - oz;
   const d = Math.hypot(ax, ay, az);
-  if (rayWorld(g, ox, oy, oz, ax / d, ay / d, az / d, d) < d) return; // no line of sight: hold fire
+  if (rayWorld(g, ox, oy, oz, ax / d, ay / d, az / d, d) < d) { b.wind = -1; return; } // no line of sight: hold fire
+  // wind-up: the shooter glows and charges for botWindup seconds before it fires, so you can see it coming
+  if (b.wind < 0) { b.wind = c.botWindup; g.events.push({ type: "botWindup", x: b.x, z: b.z }); return; }
+  b.wind -= dt;
+  if (b.wind > 0) return;
+  b.wind = -1;
   b.fireCd = (0.8 + Math.random() * 0.4) / c.botFireRate;
   const s = c.botSpread, lead = (c.botLead * d) / c.botBulletSpeed; // aim partly where you'll be when the shot arrives
   ax += p.vx * lead; ay += p.vy * lead; az += p.vz * lead;
@@ -563,7 +579,7 @@ function stepBot(g, b, dt) {
     on: true, x: ox, y: oy, z: oz, life: 4,
     vx: (ax / al) * c.botBulletSpeed, vy: (ay / al) * c.botBulletSpeed, vz: (az / al) * c.botBulletSpeed,
   });
-  g.events.push({ type: "botShot" });
+  g.events.push({ type: "botShot", x: b.x, z: b.z });
 }
 
 // Rushers: the swarm. Run straight at you, hop over things (and up to you), hit on contact.
@@ -578,14 +594,15 @@ function stepRusher(g, b, tx, tz, dist, dt) {
   b.hitCd -= dt;
   if (b.hitCd <= 0 && !p.dead && Math.hypot(p.x - b.x, p.z - b.z) < c.rusherReach && Math.abs(p.y - b.y) < 1.6) {
     b.hitCd = c.rusherHitCooldown;
-    hurt(g, c.rusherDamage);
+    hurt(g, c.rusherDamage, b.x, b.z);
   }
 }
 
-function hurt(g, dmg) {
-  const p = g.player;
+// sx, sz: where the hit came from, so the HUD can point at it
+function hurt(g, dmg, sx, sz) {
+  const p = g.player, d = Math.hypot(sx - p.x, sz - p.z) || 1;
   p.hp -= dmg;
-  g.events.push({ type: "hurt" });
+  g.events.push({ type: "hurt", dx: (sx - p.x) / d, dz: (sz - p.z) / d });
   if (p.hp <= 0) { p.hp = 0; p.dead = true; g.events.push({ type: "death" }); }
 }
 
@@ -600,7 +617,7 @@ function stepBullets(g, dt) {
     const wt = rayWorld(g, u.x, u.y, u.z, dx, dy, dz, len);
     if (pt <= len && pt <= wt) {
       u.on = false;
-      hurt(g, c.botDamage);
+      hurt(g, c.botDamage, p.x - u.vx, p.z - u.vz); // it came from the way the bullet was flying from
     } else if (wt <= len || u.life <= 0) u.on = false;
     else { u.x += u.vx * dt; u.y += u.vy * dt; u.z += u.vz * dt; }
   }

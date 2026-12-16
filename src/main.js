@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { config, presets } from "./config.js";
 import { arenas } from "./arena.js";
-import { createGame, resetRun, step, eyeHeight } from "./sim.js";
+import { createGame, resetRun, step, eyeHeight, speedShare } from "./sim.js";
 
 const params = new URLSearchParams(location.search);
 if (params.has("bots")) Object.assign(config, { botCount: +params.get("bots"), waveMode: false }); // ?bots=30: a fixed crowd to measure performance
@@ -72,6 +72,7 @@ for (const r of arena.ramps) {
 
 const botGeo = new THREE.BoxGeometry(1, 1.8, 1), visorGeo = new THREE.BoxGeometry(0.7, 0.25, 0.12);
 const botMat = new THREE.MeshLambertMaterial({ color: 0xff7a3d, flatShading: true }), shooterMat = new THREE.MeshLambertMaterial({ color: 0x8a5cf6, flatShading: true }), visorMat = new THREE.MeshBasicMaterial({ color: 0x1b1f26 });
+const windMat = new THREE.MeshBasicMaterial({ color: 0xff9cff }); // a shooter about to fire
 const botMeshes = [];
 function botMesh(i) {
   if (!botMeshes[i]) {
@@ -120,9 +121,9 @@ gun.scale.setScalar(0.65);
 
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
-const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
+const hud = { cross: $("crosshair"), hurtdir: $("hurtdir"), hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
   pulse: $("pulse"), stamina: $("stamina"), pips: [], pipKey: "" };
-let flashPipsT = 0, failPipsT = 0;
+let flashPipsT = 0, failPipsT = 0, hurtDirT = 0, hurtDx = 0, hurtDz = 0, crossK = -1;
 
 // Stamina pips as arcs around the crosshair (SVG, radius 18 px). Layouts (config.hudPips): 0 an arc under the
 // crosshair, 1 a full ring, 2 brackets on both sides (each side shows every pip). Angles: 0° right, 90° down.
@@ -147,43 +148,61 @@ function buildPips(n, layout, style) {
   hud.stamina.innerHTML = spans.map((ss) => ss.map(([a, b]) => arc(a, b, "track") + arc(a, b, "fill")).join("")).join("");
   hud.pips = spans.map((_, i) => [...hud.stamina.querySelectorAll(".fill")].slice(i * spans[0].length, (i + 1) * spans[0].length));
 }
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, String(v)); } catch { return null; } };
 const bestWave = () => { try { return +localStorage.getItem("pp-best-wave") || 0; } catch { return 0; } };
 const saveBest = (w) => { try { localStorage.setItem("pp-best-wave", String(w)); } catch {} };
 
 // sounds are synthesized, no files: a low thump when a wave arrives, a whoosh on a mantle jump
 let audio = null;
-function sound(kind) {
-  if (!audio) return;
-  const t = audio.currentTime, gain = audio.createGain();
-  gain.connect(audio.destination);
-  if (kind === "tick") {
-    const o = audio.createOscillator();
-    o.type = "square";
-    o.frequency.setValueAtTime(1800, t);
-    gain.gain.setValueAtTime(0.12, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-    o.connect(gain); o.start(t); o.stop(t + 0.05);
-  } else if (kind === "thump") {
-    const o = audio.createOscillator();
-    o.frequency.setValueAtTime(70, t);
-    o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
-    gain.gain.setValueAtTime(0.6, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
-    o.connect(gain); o.start(t); o.stop(t + 0.9);
-  } else { // noise: a rising whoosh, or a short scuff off a wall
-    const scuff = kind === "scuff", dur = scuff ? 0.1 : 0.3;
-    const n = audio.createBufferSource(), f = audio.createBiquadFilter(), len = audio.sampleRate * dur;
-    n.buffer = audio.createBuffer(1, len, audio.sampleRate);
-    const d = n.buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    f.type = scuff ? "lowpass" : "bandpass"; f.Q.value = 1.5;
-    f.frequency.setValueAtTime(scuff ? 900 : 400, t);
-    if (!scuff) f.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
-    gain.gain.setValueAtTime(scuff ? 0.3 : 0.35, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    n.connect(f).connect(gain); n.start(t);
+// Every sound is synthesized (no files): a tone that slides from f0 to f1, or filtered noise.
+let noiseBuf = null;
+function tone(type, f0, f1, dur, vol, delay = 0) {
+  const t = audio.currentTime + delay, o = audio.createOscillator(), gain = audio.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(gain).connect(audio.destination); o.start(t); o.stop(t + dur);
+}
+function noise(filter, f0, f1, dur, vol, q = 1.5) {
+  noiseBuf ??= (() => { // half a second of noise, made once and reused
+    const b = audio.createBuffer(1, audio.sampleRate / 2, audio.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  })();
+  const t = audio.currentTime, n = audio.createBufferSource(), f = audio.createBiquadFilter(), gain = audio.createGain();
+  n.buffer = noiseBuf;
+  f.type = filter; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(f).connect(gain).connect(audio.destination); n.start(t); n.stop(t + dur);
+}
+// vol: 0..1 extra scale (distance falloff, landing impact)
+function sound(kind, vol = 1) {
+  if (!audio || vol <= 0.01) return;
+  switch (kind) {
+    case "rifle": noise("bandpass", 2200, 900, 0.07, 0.22 * vol, 0.8); tone("sine", 140, 60, 0.06, 0.18 * vol); break;
+    case "hit": tone("sine", 1500, 1500, 0.035, 0.12 * vol); break;
+    case "kill": tone("triangle", 700, 1700, 0.1, 0.2 * vol); break;
+    case "hurt": tone("square", 170, 80, 0.16, 0.14 * vol); noise("lowpass", 500, 200, 0.12, 0.2 * vol); break;
+    case "botWindup": tone("sine", 260, 900, 0.25, 0.09 * vol); break;
+    case "botShot": tone("sawtooth", 1100, 320, 0.12, 0.08 * vol); break;
+    case "jump": noise("lowpass", 700, 500, 0.06, 0.08 * vol); break;
+    case "land": tone("sine", 95, 50, 0.1, 0.25 * vol); noise("lowpass", 400, 150, 0.08, 0.15 * vol); break;
+    case "dash": noise("bandpass", 500, 2200, 0.16, 0.28 * vol); break;
+    case "dodge": noise("bandpass", 1600, 300, 0.18, 0.28 * vol); break;
+    case "reload": tone("square", 2600, 2600, 0.015, 0.08 * vol); tone("square", 2000, 2000, 0.02, 0.08 * vol, config.reloadTime - 0.1); break;
+    case "tick": tone("square", 1800, 1800, 0.05, 0.12 * vol); break;
+    case "thump": tone("sine", 70, 32, 0.9, 0.6 * vol); break;
+    case "scuff": noise("lowpass", 900, 900, 0.1, 0.3 * vol); break;
+    case "whoosh": noise("bandpass", 400, 2400, 0.3, 0.35 * vol); break;
   }
 }
+// robots far away are quieter: full volume within 5 m, silent past 45 m
+const nearby = (e) => Math.max(0, Math.min(1, 1 - (Math.hypot(e.x - g.player.x, e.z - g.player.z) - 5) / 40));
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v; };
 
@@ -288,28 +307,40 @@ function handleEvents() {
       t.material.opacity = 0.9;
       flashT = 0.04;
       kick = 1;
+      sound("rifle");
     } else if (e.type === "hit") {
       hitT = 0.15;
       hud.hit.classList.toggle("kill", e.kill);
       if (e.kill) shake += config.shakeKill;
+      sound(e.kill ? "kill" : "hit");
     } else if (e.type === "hurt") {
       hurtT = 0.5;
       shake += config.shakeHurt;
+      hurtDirT = 0.9; hurtDx = e.dx; hurtDz = e.dz; // the red arc points at whatever hit you
+      sound("hurt");
     } else if (e.type === "death") {
       // the only place the run's progress shows: how far you got, and how close you were to clearing that wave
       const best = Math.max(bestWave(), g.wave);
       saveBest(best);
       $("deadStats").textContent = `Wave ${g.wave} · Kills: ${g.kills}`;
       $("deadFill").style.width = `${g.waveTotal ? Math.round((100 * g.waveKilled) / g.waveTotal) : 0}%`;
+      const bestStyle = Math.max(+(store("pp-best-style") ?? 0), g.style);
+      store("pp-best-style", bestStyle);
       $("deadBest").textContent = `${g.waveTotal - g.waveKilled} left in that wave · Best: wave ${best}`;
+      $("deadStyle").textContent = `Style ${g.style.toLocaleString()} · Best ${bestStyle.toLocaleString()}`;
       $("dead").classList.remove("hidden");
       firing = false;
     } else if (e.type === "waveStart") { pulseT = 1; sound("thump"); } // no number: you just feel the next one coming
-    else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; }
+    else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; sound("dash"); }
+    else if (e.type === "botWindup") sound("botWindup", nearby(e));
+    else if (e.type === "botShot") sound("botShot", nearby(e));
+    else if (e.type === "jump" || e.type === "doubleJump") sound("jump");
+    else if (e.type === "land") sound("land", e.hard);
+    else if (e.type === "reload") sound("reload");
     else if (e.type === "dashJump") fovNow += 6;
     else if (e.type === "lCancel") { flashPipsT = 0.15; sound("tick"); }
     else if (e.type === "noStamina") failPipsT = 0.35;
-    else if (e.type === "airDodge") { dipT = Math.max(dipT, 0.12); fovNow -= 4; }
+    else if (e.type === "airDodge") { dipT = Math.max(dipT, 0.12); fovNow -= 4; sound("dodge"); }
     else if (e.type === "wallJump") { dust.position.set(e.x, e.y, e.z); dust.lookAt(camera.position); dustT = 0.35; sound("scuff"); }
     else if (e.type === "mantleJump") {
       if (config.juiceDip) dipT = 0.25;
@@ -355,7 +386,7 @@ function render(alpha, dt) {
     const m = botMesh(i);
     if (!m.visible && !b.dead) { b.px = b.x; b.py = b.y; b.pz = b.z; } // just spawned: don't slide in from where it died
     m.visible = !b.dead;
-    m.children[0].material = b.kind === "shooter" ? shooterMat : botMat; // pooled bots can change kind
+    m.children[0].material = b.kind !== "shooter" ? botMat : b.wind > 0 ? windMat : shooterMat; // pooled bots can change kind; glows while winding up
     m.position.set(b.px + (b.x - b.px) * alpha, b.py + (b.y - b.py) * alpha, b.pz + (b.z - b.pz) * alpha);
     m.rotation.y = Math.atan2(-(p.x - b.x), -(p.z - b.z)); // face you
   });
@@ -379,6 +410,16 @@ function render(alpha, dt) {
   setText(hud.speed, `${hs.toFixed(1)} m/s`);
   setStyle(hud.speed, "color", hs > config.runSpeed + 0.5 ? "rgb(255, 216, 77)" : "rgb(255, 255, 255)");
   setText(hud.kills, `Kills ${g.kills}`);
+  // damage direction: turn with the camera, so it keeps pointing at the source as you look around
+  hurtDirT = Math.max(0, hurtDirT - dt);
+  setStyle(hud.hurtdir, "opacity", Math.min(1, hurtDirT / 0.4).toFixed(2));
+  if (hurtDirT > 0) {
+    const ang = Math.atan2(hurtDx * Math.cos(yaw) - hurtDz * Math.sin(yaw), -hurtDx * Math.sin(yaw) - hurtDz * Math.cos(yaw));
+    setStyle(hud.hurtdir, "transform", `rotate(${Math.round((ang * 180) / Math.PI)}deg)`);
+  }
+  // the crosshair warms from white to orange as you earn the speed damage bonus
+  const k = Math.round(speedShare(g) * 10) / 10;
+  if (k !== crossK) { crossK = k; hud.cross.style.background = `rgb(255, ${Math.round(255 - 90 * k)}, ${Math.round(255 - 200 * k)})`; hud.cross.style.boxShadow = k > 0 ? `0 0 ${4 + 6 * k}px rgba(255, 150, 40, ${k})` : ""; }
   pulseT = Math.max(0, pulseT - dt * 0.8);
   setStyle(hud.pulse, "opacity", pulseT.toFixed(2));
   const style = Math.round(config.pipStyle), pipKey = `${config.staminaMax}:${config.hudPips}:${style}`;

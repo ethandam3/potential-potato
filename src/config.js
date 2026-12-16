@@ -68,6 +68,7 @@ export const config = {
   magSize: 30,
   reloadTime: 1.5,
   damage: 20,
+  speedDamageBonus: 0.5, // up to +50% damage at the soft cap (none at run speed or slower): speed pays
   spread: 0.008,
   recoilKick: 0.012,
   recoilRecover: 0.25,
@@ -84,18 +85,21 @@ export const config = {
   botBulletSpeed: 22,
   botDamage: 8,
   botSpread: 0.05,
+  botWindup: 0.25,       // a shooter glows and charges this long before each shot
   botLead: 0.6,          // shooters aim this much of the way to where you'll be (0 at you, 1 a perfect lead)
   botJumpRate: 0.3,      // random hops per second
   botRespawn: 2,
 
   // waves (demo: endless on one arena, at most 40 dummies alive at once)
   waveMode: true,        // false: a fixed botCount of shooters that respawn (tests, benchmarks)
-  waveBase: 6,           // dummies in wave 1
+  waveBase: 10,          // dummies in wave 1 (it was 6: the first ~30 s had no shots at all)
   waveGrowth: 4,         // more per wave, forever
   swarmMax: 40,          // most alive at once; the rest of a wave waits for room
   spawnInterval: 0.25,   // a swarm trickles in instead of popping in all at once
   firstWaveDelay: 2,
-  waveBreak: 4,          // breather between waves
+  waveBreak: 4,          // breather between waves...
+  earlyBreak: 2.5,       // ...but shorter before the first few, so the opening isn't dead
+  earlyWaves: 3,
   shooterEvery: 4,       // every 4th dummy is a shooter, the rest are rushers...
   shooterRampWaves: 4,   // ...and one step more shooters every 4 waves (down to every 2nd)
   rusherSpeedGrowth: 0.04, // rushers get 4% faster each wave...
