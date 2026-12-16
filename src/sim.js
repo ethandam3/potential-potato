@@ -24,7 +24,7 @@ export function resetRun(g) {
     stamina: c.staminaMax, jumpCue: false, sliding: false, slideDecel: 0, slideArmed: false, crouched: false, prevFwd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
     meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0, wallJumps: 0, wallFatigue: 0,
-    bt: false, dodgeReady: true, slideLatch: false, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
+    bt: false, dodgeReady: true, slideLatch: false, airT: 0, lastAirT: 0, lastRefund: -1e9, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
   };
   g.kills = 0;
   g.bots = [];
@@ -229,9 +229,11 @@ function stepPlayer(g, inp, dt) {
   if (wall && !jumped && p.vy < -c.wallSlideFall && wl > 0 && wx * wall.nx + wz * wall.nz < -0.3 * Math.hypot(wall.nx, wall.nz)) p.vy = -c.wallSlideFall;
   const dodged = !p.dodgeReady;
   moveBody(g, p, dt);
+  const airT = p.airT;
+  p.airT = p.grounded ? 0 : p.airT + dt;
   if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; p.dodgeReady = true; p.wallJumps = 0; p.wallFatigue = 0; }
   if (p.grounded && !wasGrounded) { // touchdown
-    Object.assign(p, { landT: 0, landSpeed: hs, lCancelDone: false });
+    Object.assign(p, { landT: 0, landSpeed: hs, lCancelDone: false, lastAirT: airT });
     g.events.push({ type: "land", hard: Math.min(1, -p.fallSpeed / 15) });
     if (p.lCancelArm > 0) lCancel(g, p, fx, fz);
     else if (dodged && c.dodgeSlide >= 0.5) { startSlide(g, p, hs, fx, fz); p.slideLatch = true; } // a dodge lands you sliding, even after a tap
@@ -294,9 +296,13 @@ function airDodge(g, p, dx, dz) {
 // L-cancel: C pressed in the window around touchdown turns the landing into a slide with a speed kick.
 function lCancel(g, p, fx, fz) {
   const hs = Math.max(Math.hypot(p.vx, p.vz), p.landSpeed);
-  startSlide(g, p, hs + g.cfg.lCancelBoost, fx, fz); // sets your speed to entry + kick, in the direction you're moving
-  Object.assign(p, { lCancelDone: true, lCancelArm: 0 });
-  g.events.push({ type: "lCancel" });
+  const c = g.cfg;
+  startSlide(g, p, hs + c.lCancelBoost, fx, fz); // sets your speed to entry + kick, in the direction you're moving
+  // stamina refund, gated so perfect hops can't farm it (bench/stamina.mjs)
+  const refund = c.lCancelRefund > 0 && g.time - p.lastRefund >= c.lCancelRefundCd && p.lastAirT >= c.lCancelRefundAir;
+  if (refund) { p.stamina = Math.min(c.staminaMax, p.stamina + c.lCancelRefund); p.lastRefund = g.time; }
+  Object.assign(p, { lCancelDone: true, lCancelArm: 0, slideLatch: true }); // a tap is enough: the slide runs out on its own
+  g.events.push({ type: "lCancel", refund });
 }
 
 // ---------- walls ----------

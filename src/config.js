@@ -61,6 +61,9 @@ export const config = {
   lCancelBefore: 0.1,    // the L-cancel window: this long before touchdown...
   lCancelAfter: 0.05,    // ...to this long after
   lCancelBoost: 1.5,     // extra speed on the landing slide
+  lCancelRefund: 0.5,    // stamina pips an L-cancel gives back...
+  lCancelRefundCd: 0,    // ...at most once per this many seconds...
+  lCancelRefundAir: 1.2, // ...and only after at least this long in the air (s): a plain hop is 0.99 s, so only double jumps, roofs and mantle jumps pay
 
   // walls: Space next to a wall in the air wall-jumps (before your double jump); falling into a wall slides down it
   wallDetect: 2,         // how the push direction is found: 0 ray along velocity, 1 summed ray fan, 2 closest point (Deadlock)
@@ -183,6 +186,9 @@ export const presets = {
   "Dodge dive": { dodgeBrake: 0, dodgeMinSpeed: 9, dodgeSlam: 5, dodgeFall: 1, dodgeSlide: 1 },
   "Dodge ease": { dodgeBrake: 0.2, dodgeMinSpeed: 8, dodgeSlam: 0, dodgeFall: 2.2, dodgeSlide: 1 },
   // L-cancel speed kick
+  // L-cancel stamina refund (bench/stamina.mjs)
+  "Refund none": { lCancelRefund: 0 }, "Refund flat ½": { lCancelRefund: 0.5, lCancelRefundCd: 0, lCancelRefundAir: 0 },
+  "Refund ½ every 2 s": { lCancelRefund: 0.5, lCancelRefundCd: 2, lCancelRefundAir: 0 }, "Refund ½ big falls": { lCancelRefund: 0.5, lCancelRefundCd: 0, lCancelRefundAir: 1.2 },
   "L-cancel +1": { lCancelBoost: 1 }, "L-cancel +1.5": { lCancelBoost: 1.5 }, "L-cancel +3": { lCancelBoost: 3 },
   // rifle fire rate in bullet time
   "Rifle full-speed in slow-mo": { btFullFire: 1 }, "Rifle slows in slow-mo": { btFullFire: 0 },

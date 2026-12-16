@@ -2,7 +2,7 @@
 """verify-potato helper: drive potential-potato in a real (headless) Chromium like a player and save evidence.
 
   python3 -I .claude/skills/verify-potato/scripts/potato.py doctor [--url URL]
-  python3 -I .claude/skills/verify-potato/scripts/potato.py drive JOURNEY [--out DIR]   # boot | movement | air-dodge | pips | bullet-time | death | record | all
+  python3 -I .claude/skills/verify-potato/scripts/potato.py drive JOURNEY [--out DIR]   # boot | movement | air-dodge | l-cancel | pips | bullet-time | death | record | all
   python3 -I .claude/skills/verify-potato/scripts/potato.py serve [--port N]            # optional: a server for a human; pid in .verify/server.pid
   python3 -I .claude/skills/verify-potato/scripts/potato.py cleanup                     # stops only the server `serve` started
 
@@ -163,6 +163,22 @@ def j_air_dodge(r):
     r.pg.keyboard.up("KeyW")
 
 
+def j_l_cancel(r):
+    r.start()
+    # staging: 12 m above the cliff top (1.3 s of air, a "big fall"); the proof is the C press timed by eye-height
+    r.state(f"Object.assign({P}, {{ x: 0, y: 24, z: 30, vx: 0, vz: -9, vy: 0, grounded: false, coyote: 0, airT: 0, stamina: 1 }})")
+    r.pg.keyboard.down("KeyW")
+    for _ in range(300):
+        r.step(10, 10)
+        if r.state(f"{P}.y") < 12.15: break
+    before = r.state(f"{P}.stamina")
+    r.pg.keyboard.press("KeyC"); r.step(100, 10)
+    after = r.state(f"({{ stamina: {P}.stamina, sliding: {P}.sliding, grounded: {P}.grounded }})")
+    r.check("C just before landing from a big fall L-cancels into a slide and refunds ½ pip", after["grounded"] and after["sliding"] and after["stamina"] - before > 0.45, {"before": round(before, 2), **after})
+    r.shot("l-cancel")
+    r.pg.keyboard.up("KeyW")
+
+
 def j_bullet_time(r):
     r.start()
     r.pg.keyboard.press("Space"); r.step(50)
@@ -218,7 +234,7 @@ def j_record(r):  # opened with ?test&record
     r.check("restart hides the button", not r.pg.is_visible("#download"))
 
 
-JOURNEYS = {"boot": j_boot, "movement": j_movement, "air-dodge": j_air_dodge, "pips": j_pips, "bullet-time": j_bullet_time, "death": j_death, "record": j_record}
+JOURNEYS = {"boot": j_boot, "movement": j_movement, "air-dodge": j_air_dodge, "l-cancel": j_l_cancel, "pips": j_pips, "bullet-time": j_bullet_time, "death": j_death, "record": j_record}
 
 
 def drive(names, out_root):

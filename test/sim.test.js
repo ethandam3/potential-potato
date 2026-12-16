@@ -669,3 +669,18 @@ test("air dodge lands you sliding from any height, even after a tap of C (waveda
     assert.ok(p.sliding, `not sliding after a dodge from ${h} m`);
   }
 });
+
+test("L-cancel refunds ½ pip after a big fall (>1.2 s in the air), never after a plain hop", () => {
+  const stamina = (y, lcancel) => {
+    const g = game(), p = g.player;
+    run(g, 5);
+    Object.assign(p, { y, vx: 9, vz: 0, vy: 0, grounded: false, coyote: 0, airT: 0, stamina: 1 });
+    let pressed = false;
+    for (let i = 0; i < 400 && !p.grounded; i++) { const press = lcancel && !pressed && p.y < 0.15; if (press) pressed = true; step(g, { ...idle, crouchPressed: press, crouchHeld: pressed }, 1 / 120); g.events.length = 0; }
+    run(g, 2, { crouchHeld: true });
+    return p.stamina;
+  };
+  const big = stamina(12, true) - stamina(12, false), small = stamina(3, true) - stamina(3, false); // 12 m: 1.3 s in the air; 3 m: 0.65 s
+  assert.ok(Math.abs(big - 0.5) < 0.02, `big fall refunded ${big.toFixed(2)}`);
+  assert.ok(Math.abs(small) < 0.02, `small drop refunded ${small.toFixed(2)}`);
+});

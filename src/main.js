@@ -200,7 +200,7 @@ function sound(kind, vol = 1, pitch = 1) {
     case "dash": noise("bandpass", 500, 2200, 0.16, 0.28 * vol); break;
     case "dodge": noise("bandpass", 1600, 300, 0.18, 0.28 * vol); break;
     case "reload": tone("square", 2600, 2600, 0.015, 0.08 * vol); tone("square", 2000, 2000, 0.02, 0.08 * vol, config.reloadTime - 0.1); break;
-    case "tick": tone("square", 1800, 1800, 0.05, 0.12 * vol); break;
+    case "tick": tone("square", 1800 * pitch, 1800 * pitch, 0.05, 0.12 * vol); break;
     case "thump": tone("sine", 70, 32, 0.9, 0.6 * vol); break;
     case "scuff": noise("lowpass", 900, 900, 0.1, 0.3 * vol); break;
     case "whoosh": noise("bandpass", 400, 2400, 0.3, 0.35 * vol); break;
@@ -388,7 +388,7 @@ function handleEvents() {
     else if (e.type === "land") sound("land", e.hard);
     else if (e.type === "reload") sound("reload");
     else if (e.type === "dashJump") fovNow += 6;
-    else if (e.type === "lCancel") { flashPipsT = 0.15; sound("tick"); }
+    else if (e.type === "lCancel") { flashPipsT = e.refund ? 0.3 : 0.15; sound("tick", 1, e.refund ? 1.5 : 1); } // a refund flashes longer and ticks higher
     else if (e.type === "noStamina") failPipsT = 0.35;
     else if (e.type === "airDodge") { dipT = Math.max(dipT, 0.12); fovNow -= 4; sound("dodge"); }
     else if (e.type === "wallJump") { dust.position.set(e.x, e.y, e.z); dust.lookAt(camera.position); dustT = 0.35; sound("scuff"); }
