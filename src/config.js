@@ -43,6 +43,13 @@ export const config = {
   slideMinSpeed: 5,      // a landing or dash needs this much speed to turn into a slide
   slideEndSpeed: 3,
 
+  // bullet time (hold Q in the air): the world slows to btWorld, you to btPlayer, burning stamina
+  btWorld: 0.25,
+  btPlayer: 0.5,
+  btDrain: 0.8,          // real seconds per pip (3 pips: 2.4 s of slow motion)
+  btMinStart: 0.5,       // pips needed to start
+  btRamp: 0.08,          // seconds to ease in and out
+
   // C in the air: a press well above the ground dodges, one just as you land L-cancels
   dodgeCost: 0.5,        // stamina, once per airtime (Deadlock's down dash: ½ bar)
   dodgeBrake: 0.4,       // share of your sideways speed the dodge removes...

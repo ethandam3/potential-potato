@@ -121,9 +121,9 @@ gun.scale.setScalar(0.65);
 
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
-const hud = { cross: $("crosshair"), hurtdir: $("hurtdir"), hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
+const hud = { slowmo: $("slowmo"), cross: $("crosshair"), hurtdir: $("hurtdir"), hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
   pulse: $("pulse"), stamina: $("stamina"), pips: [], pipKey: "" };
-let flashPipsT = 0, failPipsT = 0, hurtDirT = 0, hurtDx = 0, hurtDz = 0, crossK = -1;
+let slowShown = 0, flashPipsT = 0, failPipsT = 0, hurtDirT = 0, hurtDx = 0, hurtDz = 0, crossK = -1;
 
 // Stamina pips as arcs around the crosshair (SVG, radius 18 px). Layouts (config.hudPips): 0 an arc under the
 // crosshair, 1 a full ring, 2 brackets on both sides (each side shows every pip). Angles: 0° right, 90° down.
@@ -155,7 +155,7 @@ const saveBest = (w) => { try { localStorage.setItem("pp-best-wave", String(w));
 // sounds are synthesized, no files: a low thump when a wave arrives, a whoosh on a mantle jump
 let audio = null;
 // Every sound is synthesized (no files): a tone that slides from f0 to f1, or filtered noise.
-let noiseBuf = null;
+let noiseBuf = null, master = null; // master: a low-pass every sound goes through (bullet time muffles it)
 function tone(type, f0, f1, dur, vol, delay = 0) {
   const t = audio.currentTime + delay, o = audio.createOscillator(), gain = audio.createGain();
   o.type = type;
@@ -163,7 +163,7 @@ function tone(type, f0, f1, dur, vol, delay = 0) {
   if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
   gain.gain.setValueAtTime(vol, t);
   gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(gain).connect(audio.destination); o.start(t); o.stop(t + dur);
+  o.connect(gain).connect(master); o.start(t); o.stop(t + dur);
 }
 function noise(filter, f0, f1, dur, vol, q = 1.5) {
   noiseBuf ??= (() => { // half a second of noise, made once and reused
@@ -178,7 +178,7 @@ function noise(filter, f0, f1, dur, vol, q = 1.5) {
   if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
   gain.gain.setValueAtTime(vol, t);
   gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  n.connect(f).connect(gain).connect(audio.destination); n.start(t); n.stop(t + dur);
+  n.connect(f).connect(gain).connect(master); n.start(t); n.stop(t + dur);
 }
 // vol: 0..1 extra scale (distance falloff, landing impact)
 function sound(kind, vol = 1) {
@@ -199,6 +199,8 @@ function sound(kind, vol = 1) {
     case "thump": tone("sine", 70, 32, 0.9, 0.6 * vol); break;
     case "scuff": noise("lowpass", 900, 900, 0.1, 0.3 * vol); break;
     case "whoosh": noise("bandpass", 400, 2400, 0.3, 0.35 * vol); break;
+    case "btStart": tone("sine", 520, 90, 0.4, 0.3 * vol); noise("lowpass", 1200, 200, 0.35, 0.2 * vol); break;
+    case "btEnd": tone("sine", 90, 520, 0.25, 0.22 * vol); break;
   }
 }
 // robots far away are quieter: full volume within 5 m, silent past 45 m
@@ -207,7 +209,7 @@ const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v; };
 
 // ---------- input ----------
-const keys = new Set(), edges = { jump: false, shift: false, crouch: false, reload: false, melee: false };
+const keys = new Set(), edges = { jump: false, shift: false, crouch: false, slow: false, reload: false, melee: false };
 let yaw = 0, pitch = 0, firing = false, started = false;
 const locked = () => testMode || document.pointerLockElement === canvas;
 const lock = () => { if (!testMode) canvas.requestPointerLock()?.catch?.(() => {}); };
@@ -220,6 +222,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space") edges.jump = true;
   if (e.code === "ShiftLeft" || e.code === "ShiftRight") edges.shift = true;
   if (e.code === "KeyC") edges.crouch = true;
+  if (e.code === "KeyQ") edges.slow = true;
   keys.add(e.code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -239,7 +242,13 @@ addEventListener("mouseup", (e) => { if (e.button === 0) firing = false; });
 $("start").addEventListener("click", () => {
   started = true;
   $("start").classList.add("hidden");
-  audio ??= new AudioContext(); // browsers only allow sound after a click
+  if (!audio) { // browsers only allow sound after a click
+    audio = new AudioContext();
+    master = audio.createBiquadFilter();
+    master.type = "lowpass";
+    master.frequency.value = 20000;
+    master.connect(audio.destination);
+  }
   lock();
 });
 $("pause").addEventListener("click", lock);
@@ -252,7 +261,7 @@ document.addEventListener("pointerlockchange", () => {
 const readInput = () => ({
   fwd: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
   side: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
-  jumpPressed: edges.jump, dashPressed: edges.shift, crouchHeld: keys.has("KeyC"), crouchPressed: edges.crouch,
+  jumpPressed: edges.jump, dashPressed: edges.shift, crouchHeld: keys.has("KeyC"), crouchPressed: edges.crouch, slowHeld: keys.has("KeyQ"), slowPressed: edges.slow,
   fire: firing, reloadPressed: edges.reload, meleePressed: edges.melee, yaw, pitch,
 });
 
@@ -287,7 +296,7 @@ function frame(now) {
       while (acc >= STEP) {
         savePrev();
         step(g, readInput(), STEP);
-        edges.jump = edges.shift = edges.crouch = edges.reload = edges.melee = false;
+        edges.jump = edges.shift = edges.crouch = edges.slow = edges.reload = edges.melee = false;
         acc -= STEP;
       }
     }
@@ -333,6 +342,8 @@ function handleEvents() {
     } else if (e.type === "waveStart") { pulseT = 1; sound("thump"); } // no number: you just feel the next one coming
     else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; sound("dash"); }
     else if (e.type === "botWindup") sound("botWindup", nearby(e));
+    else if (e.type === "btStart") sound("btStart");
+    else if (e.type === "btEnd") sound("btEnd");
     else if (e.type === "botShot") sound("botShot", nearby(e));
     else if (e.type === "jump" || e.type === "doubleJump") sound("jump");
     else if (e.type === "land") sound("land", e.hard);
@@ -364,7 +375,7 @@ function render(alpha, dt) {
     prev.z + (p.z - prev.z) * alpha);
   camera.rotation.set(pitch + p.recoil + dipT * 0.25, yaw, p.sliding ? -0.06 : 0); // ...kick up
   dipT = Math.max(0, dipT - dt);
-  const fovGoal = config.fov + config.fovKick * Math.min(1, hs / config.softCap);
+  const fovGoal = config.fov + config.fovKick * Math.min(1, hs / config.softCap) - 8 * g.slowMix; // bullet time narrows the view
   fovNow += (fovGoal - fovNow) * Math.min(1, 8 * dt);
   if (Math.abs(camera.fov - fovNow) > 0.01 || camera.aspect !== innerWidth / innerHeight) {
     camera.fov = fovNow;
@@ -420,6 +431,14 @@ function render(alpha, dt) {
   // the crosshair warms from white to orange as you earn the speed damage bonus
   const k = Math.round(speedShare(g) * 10) / 10;
   if (k !== crossK) { crossK = k; hud.cross.style.background = `rgb(255, ${Math.round(255 - 90 * k)}, ${Math.round(255 - 200 * k)})`; hud.cross.style.boxShadow = k > 0 ? `0 0 ${4 + 6 * k}px rgba(255, 150, 40, ${k})` : ""; }
+  // bullet time look: colour drains, a cold vignette closes in, the view narrows, the world goes muffled
+  const sm = Math.round(g.slowMix * 20) / 20;
+  if (sm !== slowShown) {
+    slowShown = sm;
+    canvas.style.filter = sm > 0 ? `saturate(${(1 - 0.65 * sm).toFixed(2)}) contrast(${(1 + 0.12 * sm).toFixed(2)})` : "";
+    hud.slowmo.style.opacity = sm.toFixed(2);
+    if (master) master.frequency.setTargetAtTime(sm > 0 ? 20000 - 19000 * sm : 20000, audio.currentTime, 0.03);
+  }
   pulseT = Math.max(0, pulseT - dt * 0.8);
   setStyle(hud.pulse, "opacity", pulseT.toFixed(2));
   const style = Math.round(config.pipStyle), pipKey = `${config.staminaMax}:${config.hudPips}:${style}`;

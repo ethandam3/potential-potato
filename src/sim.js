@@ -24,12 +24,12 @@ export function resetRun(g) {
     stamina: c.staminaMax, jumpCue: false, sliding: false, slideDecel: 0, slideArmed: false, crouched: false, prevFwd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
     meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0, wallJumps: 0, wallFatigue: 0,
-    dodgeReady: true, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
+    bt: false, dodgeReady: true, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
   };
   g.kills = 0;
   g.bots = [];
   // waves (endless): wave 0 is the short calm before wave 1; toSpawn trickles in so a swarm arrives over a few seconds
-  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay, style: 0 });
+  Object.assign(g, { wave: 0, waveTotal: 0, waveKilled: 0, toSpawn: 0, spawned: 0, spawnT: 0, breakT: c.firstWaveDelay, style: 0, slowMix: 0 });
   if (!c.waveMode) for (let i = 0; i < c.botCount; i++) g.bots.push(spawnBot(g, {}, "shooter"));
   for (const b of g.bullets) b.on = false;
   g.events.push({ type: "reset" });
@@ -62,13 +62,31 @@ function stepWaves(g, dt) {
 
 export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : p.crouched ? CROUCH_EYE : EYE);
 
-// input: { fwd, side (−1..1), jumpPressed, dashPressed (Shift), crouchHeld + crouchPressed (C: crouch/slide/dodge/L-cancel), fire, reloadPressed, meleePressed, yaw, pitch }
+// input: { fwd, side (−1..1), jumpPressed, slowHeld + slowPressed (Q: bullet time), dashPressed (Shift), crouchHeld + crouchPressed (C: crouch/slide/dodge/L-cancel), fire, reloadPressed, meleePressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
-  if (g.cfg.waveMode) stepWaves(g, dt);
-  stepPlayer(g, input, dt);
-  for (const b of g.bots) stepBot(g, b, dt);
-  stepBullets(g, dt);
+  stepBulletTime(g, input, dt);
+  // bullet time: the world runs at btWorld speed and you at btPlayer, so you're faster than everything else
+  const c = g.cfg, m = g.slowMix, world = dt * (1 - (1 - c.btWorld) * m), self = dt * (1 - (1 - c.btPlayer) * m);
+  if (c.waveMode) stepWaves(g, world);
+  stepPlayer(g, input, self);
+  for (const b of g.bots) stepBot(g, b, world);
+  stepBullets(g, world);
+}
+
+// Hold Q in the air: slow motion that burns stamina (1 pip per btDrain real seconds, no regen meanwhile).
+// It ends when you let go, land, run dry or die. Real time (dt), not slowed time.
+function stepBulletTime(g, inp, dt) {
+  const p = g.player, c = g.cfg;
+  if (!p.bt && inp.slowPressed && !p.grounded && !p.dead && p.mantleT <= 0) {
+    if (p.stamina >= c.btMinStart) { p.bt = true; g.events.push({ type: "btStart" }); }
+    else g.events.push({ type: "noStamina" });
+  }
+  if (p.bt) {
+    p.stamina = Math.max(0, p.stamina - dt / c.btDrain);
+    if (!inp.slowHeld || p.grounded || p.stamina <= 0 || p.dead) { p.bt = false; g.events.push({ type: "btEnd" }); }
+  }
+  g.slowMix += ((p.bt ? 1 : 0) - g.slowMix) * Math.min(1, dt / c.btRamp); // ease in and out instead of snapping
 }
 
 // ---------- player ----------
@@ -96,7 +114,7 @@ function stepPlayer(g, inp, dt) {
   if (wl > 0) { wx /= wl; wz /= wl; }
   const fwdTap = inp.fwd > 0 && !(p.prevFwd > 0);
   p.prevFwd = inp.fwd;
-  if (p.dashT <= 0) p.stamina = Math.min(c.staminaMax, p.stamina + dt / c.staminaRegen);
+  if (p.dashT <= 0 && !p.bt) p.stamina = Math.min(c.staminaMax, p.stamina + dt / c.staminaRegen);
   p.dashGrace = Math.max(0, p.dashGrace - dt);
   const canDashJump = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
   p.wallFatigue = Math.max(0, p.wallFatigue - dt);

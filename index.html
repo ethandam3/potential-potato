@@ -35,6 +35,7 @@
     #deadFill { height: 100%; width: 0; background: #ffd84d; }
     #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; will-change: opacity; }
     #hurtdir { left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px; opacity: 0; will-change: opacity, transform; }
+    #slowmo { inset: 0; box-shadow: inset 0 0 240px 60px #0a2a55; background: #0a1a3a22; opacity: 0; will-change: opacity; }
     #pulse { inset: 0; box-shadow: inset 0 0 220px 30px #600; opacity: 0; will-change: opacity; }
     .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
     .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
@@ -51,6 +52,7 @@
   <div id="hitmarker" class="hud"></div>
   <div id="hurt" class="hud"></div>
   <div id="pulse" class="hud"></div>
+  <div id="slowmo" class="hud"></div>
   <svg id="hurtdir" class="hud" viewBox="-110 -110 220 220"><path d="M-38.0 -91.7A99 99 0 0 1 38.0 -91.7" fill="none" stroke="#ff2a2a" stroke-width="9" stroke-linecap="round"/></svg>
   <svg id="stamina" class="hud" viewBox="-40 -40 80 80"></svg>
   <div id="hp" class="hud"></div>
@@ -63,6 +65,7 @@
     <p><b>Click to play</b></p>
     <p>WASD move · Space jump / double jump / wall jump · Shift dash (aim down in the air to slam) · C hold: crouch, or slide when moving fast</p>
     <p>C + tap W: slide · C high in the air: dodge (½ pip) · C just as you land: L-cancel (faster slide) · C during a dash: cancel into a slide</p>
+    <p><b>Hold Q in the air: bullet time</b> (the world slows to a quarter, you to half; burns stamina, ends when you land)</p>
     <p>Jump while the stamina pips are blue: dash-jump / mantle jump · Push into a wall while falling: wall slide</p>
     <p>Mouse aim + shoot · Right-click melee (knocks robots back) · R reload · T tuning panel · Esc pause</p>
     <p>Jump into a ledge while holding W to mantle up; jump again at the top to launch, or hold C to slide off it.</p>

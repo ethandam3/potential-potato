@@ -583,3 +583,23 @@ test("speed pays: a shot at the soft cap does +50%, and an air kill at top speed
   step(g, { ...idle, fire: true }, DT);
   assert.equal(g.style - before, 300, `style +${g.style - before}`);
 });
+
+test("bullet time: Q in the air slows the world to a quarter and you to half, burns stamina, ends on landing", () => {
+  const g = game({ botCount: 1 }), p = g.player;
+  run(g, 5);
+  run(g, 1, { slowPressed: true, slowHeld: true });
+  assert.equal(p.bt, false, "started on the ground");
+  run(g, 1, { jumpPressed: true });
+  run(g, 1, { slowPressed: true, slowHeld: true });
+  assert.equal(p.bt, true, "didn't start in the air");
+  run(g, 30, { slowHeld: true }); // let the ease-in finish
+  const u = g.bullets[0];
+  Object.assign(u, { on: true, x: 50, y: 50, z: 50, vx: 20, vy: 0, vz: 0, life: 9 });
+  const st = p.stamina, vy0 = p.vy;
+  run(g, 12, { slowHeld: true }); // 0.1 s of real time
+  assert.ok(Math.abs(u.x - 50 - 20 * 0.1 * config.btWorld) < 0.05, `bullet moved ${(u.x - 50).toFixed(3)} m`);
+  assert.ok(Math.abs(vy0 - p.vy - config.gravity * 0.1 * config.btPlayer) < 0.05, `you fell at the wrong rate`);
+  assert.ok(Math.abs(st - p.stamina - 0.1 / config.btDrain) < 0.01, `drained ${(st - p.stamina).toFixed(3)}`);
+  run(g, 1200, { slowHeld: true });
+  assert.equal(p.bt, false, "still slow after landing or running dry");
+});
