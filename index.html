@@ -40,6 +40,7 @@
     .overlay { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; cursor: pointer; }
     .overlay h1 { margin: 0 0 8px; font-size: 40px; letter-spacing: 1px; }
     .overlay p { margin: 4px 0; opacity: .9; }
+    #download { margin-top: 12px; padding: 8px 18px; font: inherit; background: #ffd84d; color: #111; border: 0; border-radius: 6px; cursor: pointer; }
     .hidden { display: none !important; }
     #panel { position: fixed; right: 10px; top: 46px; bottom: 10px; width: 300px; overflow-y: auto; background: #111d; padding: 10px; border-radius: 6px; font-size: 12px; }
     #panel label { display: grid; grid-template-columns: 110px 1fr 48px; gap: 6px; align-items: center; margin: 3px 0; }
@@ -73,7 +74,7 @@
     <p>Bunny hop: jump again right as you land. Turn the mouse while holding A or D in the air to build speed.</p>
   </div>
   <div id="pause" class="overlay hidden"><h1>Paused</h1><p>Click to resume</p></div>
-  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><div id="deadbar"><div id="deadFill"></div></div><p id="deadBest"></p><p id="deadStyle"></p><p>Press R to restart</p></div>
+  <div id="dead" class="overlay hidden"><h1>You died</h1><p id="deadStats"></p><div id="deadbar"><div id="deadFill"></div></div><p id="deadBest"></p><p id="deadStyle"></p><p>Press R to restart</p><button id="download" class="hidden">Download run</button></div>
   <div id="panel" class="hidden"></div>
   <script type="module" src="./src/main.js"></script>
 </body>

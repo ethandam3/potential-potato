@@ -11,7 +11,7 @@ Everything goes through one executable helper:
 
 ```
 python3 -I .claude/skills/verify-potato/scripts/potato.py doctor               # is the build servable and complete?
-python3 -I .claude/skills/verify-potato/scripts/potato.py drive <journey>      # boot | movement | air-dodge | pips | bullet-time | death | all
+python3 -I .claude/skills/verify-potato/scripts/potato.py drive <journey>      # boot | movement | air-dodge | pips | bullet-time | death | record | all
 python3 -I .claude/skills/verify-potato/scripts/potato.py serve --port 8000    # optional, a server for a human to play
 python3 -I .claude/skills/verify-potato/scripts/potato.py cleanup              # stops only the server `serve` started
 ```

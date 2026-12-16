@@ -8,6 +8,10 @@ import { createGame, resetRun, step, eyeHeight, speedShare } from "./sim.js";
 const params = new URLSearchParams(location.search);
 if (params.has("bots")) Object.assign(config, { botCount: +params.get("bots"), waveMode: false }); // ?bots=30: a fixed crowd to measure performance
 const testMode = params.has("test"); // automated checks: play without pointer lock
+// ?record: log where you go, how fast and with which move, 10 times a second, plus your moves, kills and deaths.
+// Nothing leaves the page: the death screen offers the session's runs as a JSON download (heatmaps, routes).
+const rec = params.has("record") ? { arena: params.get("arena") ?? "incline", started: new Date().toISOString(), runs: [], cur: null, nextT: 0 } : null;
+const SKIP = new Set(["shot", "hit", "botWindup", "botShot", "reset"]); // too frequent or not yours; kills are logged from "hit"
 const arena = arenas[params.get("arena")] ?? arenas.incline; // the demo arena; ?arena=graybox|point|furnace for the others
 const defaults = { ...config };
 const g = createGame(config, arena);
@@ -253,6 +257,7 @@ $("start").addEventListener("click", () => {
   lock();
 });
 $("pause").addEventListener("click", lock);
+$("download").addEventListener("click", (e) => { e.stopPropagation(); downloadRuns(); });
 canvas.addEventListener("click", () => { if (started && !locked()) lock(); });
 document.addEventListener("pointerlockchange", () => {
   $("pause").classList.toggle("hidden", locked() || !started || g.player.dead);
@@ -269,6 +274,7 @@ const readInput = () => ({
 function restart() {
   resetRun(g);
   $("dead").classList.add("hidden");
+  $("download").classList.add("hidden");
   lock();
 }
 
@@ -307,7 +313,30 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function record() {
+  const p = g.player;
+  if (!rec.cur && p.dead) return; // the death screen isn't a new run
+  if (!rec.cur) { rec.cur = { config: Object.fromEntries(Object.entries(config).filter(([k, v]) => v !== defaults[k])), samples: [], events: [] }; rec.runs.push(rec.cur); rec.nextT = g.time; }
+  const r2 = (v) => Math.round(v * 100) / 100, at = () => [r2(g.time), r2(p.x), r2(p.y), r2(p.z)];
+  for (const e of g.events) {
+    if (e.type === "hit" && e.kill) rec.cur.events.push([...at(), "kill"]);
+    else if (!SKIP.has(e.type)) rec.cur.events.push([...at(), e.type]);
+  }
+  if (g.time < rec.nextT) return;
+  rec.nextT += 0.1; // a fixed schedule: frame timing jitter doesn't thin the samples
+  const move = p.dead ? "dead" : p.mantleT > 0 ? "mantle" : p.dashT > 0 ? "dash" : p.sliding ? "slide" : p.crouched ? "crouch" : !p.grounded ? (p.bt ? "bulletTime" : "air") : "ground";
+  rec.cur.samples.push([...at(), r2(Math.hypot(p.vx, p.vz)), move, Math.round(p.hp)]); // t, x, y, z, speed, move, hp
+}
+
+function downloadRuns() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...rec, cur: undefined, columns: "samples: t x y z speed move hp · events: t x y z type" })], { type: "application/json" }));
+  a.download = `potato-runs-${rec.arena}-${rec.started.slice(0, 16).replace(/[:T]/g, "-")}.json`;
+  a.click();
+}
+
 function handleEvents() {
+  if (rec && started) record();
   for (const e of g.events) {
     if (e.type === "shot") {
       const t = tracers[nextTracer++ % tracers.length], from = flash.getWorldPosition(muzzle);
@@ -348,6 +377,7 @@ function handleEvents() {
       $("deadStyle").textContent = `Style ${g.style.toLocaleString()} · Best ${bestStyle.toLocaleString()}`;
       $("dead").classList.remove("hidden");
       firing = false;
+      if (rec) { rec.cur = null; $("download").classList.remove("hidden"); document.exitPointerLock?.(); } // free the mouse so you can click Download
     } else if (e.type === "waveStart") { pulseT = 1; sound("thump"); } // no number: you just feel the next one coming
     else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; sound("dash"); }
     else if (e.type === "botWindup") sound("botWindup", nearby(e));

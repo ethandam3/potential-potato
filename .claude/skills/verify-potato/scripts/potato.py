@@ -2,7 +2,7 @@
 """verify-potato helper: drive potential-potato in a real (headless) Chromium like a player and save evidence.
 
   python3 -I .claude/skills/verify-potato/scripts/potato.py doctor [--url URL]
-  python3 -I .claude/skills/verify-potato/scripts/potato.py drive JOURNEY [--out DIR]   # boot | movement | air-dodge | pips | bullet-time | death | all
+  python3 -I .claude/skills/verify-potato/scripts/potato.py drive JOURNEY [--out DIR]   # boot | movement | air-dodge | pips | bullet-time | death | record | all
   python3 -I .claude/skills/verify-potato/scripts/potato.py serve [--port N]            # optional: a server for a human; pid in .verify/server.pid
   python3 -I .claude/skills/verify-potato/scripts/potato.py cleanup                     # stops only the server `serve` started
 
@@ -54,14 +54,14 @@ def doctor(url):
 class Run:
     """One journey: a fresh browser page on a fresh server, with a stepped clock and an error log."""
 
-    def __init__(self, pw, port, out):
+    def __init__(self, pw, port, out, query=""):
         self.out, self.errors, self.result = out, [], {}
         self.browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"])
         self.pg = self.browser.new_page(viewport={"width": 1280, "height": 720})
         self.pg.add_init_script(CLOCK)
         self.pg.on("pageerror", lambda e: self.errors.append(str(e)))
         self.pg.on("console", lambda m: m.type == "error" and self.errors.append(m.text))
-        self.pg.goto(f"http://127.0.0.1:{port}/?test")  # ?test: no pointer lock needed
+        self.pg.goto(f"http://127.0.0.1:{port}/?test{query}")  # ?test: no pointer lock needed
         self.pg.wait_for_function("window.__game")
 
     def start(self):  # the player clicks the start overlay, like a real first visit
@@ -195,7 +195,30 @@ def j_death(r):
     r.check("R restarts", not r.state(f"{P}.dead") and r.state("__game.wave") == 0)
 
 
-JOURNEYS = {"boot": j_boot, "movement": j_movement, "air-dodge": j_air_dodge, "pips": j_pips, "bullet-time": j_bullet_time, "death": j_death}
+def j_record(r):  # opened with ?test&record
+    r.start()
+    r.pg.keyboard.down("KeyW"); r.step(1500); r.pg.keyboard.press("Space"); r.step(600); r.pg.keyboard.up("KeyW")
+    r.state(f"{P}.hp = 1")  # staging: die to the first robot that touches or shoots you
+    for _ in range(600):
+        r.step(50)
+        if r.state(f"{P}.dead"): break
+    r.check("download button on the death screen", r.pg.is_visible("#download"))
+    r.shot("death-with-download")
+    with r.pg.expect_download() as d:
+        r.pg.click("#download")
+    path = r.out / d.value.suggested_filename
+    d.value.save_as(path)
+    data = json.loads(path.read_text())
+    run = data["runs"][0]
+    moves = sorted({s[5] for s in run["samples"]})
+    r.check("the file holds one run with ~10 samples a second", len(data["runs"]) == 1 and len(run["samples"]) >= 10 * (run["samples"][-1][0] - run["samples"][0][0]) - 2,
+            {"samples": len(run["samples"]), "seconds": run["samples"][-1][0], "moves": moves})
+    r.check("it logged the jump and the death", {"jump", "death"} <= {e[4] for e in run["events"]}, sorted({e[4] for e in run["events"]}))
+    r.pg.keyboard.press("KeyR"); r.step(300)
+    r.check("restart hides the button", not r.pg.is_visible("#download"))
+
+
+JOURNEYS = {"boot": j_boot, "movement": j_movement, "air-dodge": j_air_dodge, "pips": j_pips, "bullet-time": j_bullet_time, "death": j_death, "record": j_record}
 
 
 def drive(names, out_root):
@@ -207,7 +230,7 @@ def drive(names, out_root):
             for name in names:
                 out = (out_root or EVIDENCE) / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
                 out.mkdir(parents=True, exist_ok=True)
-                r = Run(pw, port, out)
+                r = Run(pw, port, out, "&record" if name == "record" else "")
                 try:
                     JOURNEYS[name](r)
                 except Exception as e:
