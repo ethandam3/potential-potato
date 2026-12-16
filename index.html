@@ -24,8 +24,13 @@
     #stamina path { fill: none; stroke-linecap: butt; }
     #stamina .track { stroke: #0008; stroke-width: 3.5; }
     #stamina .fill { stroke: #fff; stroke-width: 2.5; }
+    #stamina .fill.charging { stroke: #fff9; stroke-width: 1.5; } /* refilling: thin and dim until it's usable */
+    #stamina .fill.pop { stroke-width: 5; filter: drop-shadow(0 0 3px #fff); } /* just became usable */
     #stamina.cue .fill { stroke: #4db8ff; stroke-width: 4; filter: drop-shadow(0 0 2px #4db8ff); }
     #stamina.flash .fill { stroke: #fff; stroke-width: 5; filter: drop-shadow(0 0 3px #fff); }
+    #stamina.fail .track { stroke: #e33c; stroke-width: 4.5; } /* tried a move without the stamina */
+    #stamina.fail { animation: pipshake .3s; }
+    @keyframes pipshake { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
     #deadbar { width: 320px; height: 10px; margin: 10px auto 4px; background: #0008; border-radius: 5px; overflow: hidden; }
     #deadFill { height: 100%; width: 0; background: #ffd84d; }
     #hurt { inset: 0; box-shadow: inset 0 0 160px 40px #d00; opacity: 0; will-change: opacity; }

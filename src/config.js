@@ -136,6 +136,8 @@ export const config = {
   fovKick: 12,           // extra field of view at top speed
   sensitivity: 0.0022,
   hudPips: 0,            // stamina pips around the crosshair: 0 arc under it, 1 full ring, 2 side brackets
+  pipStyle: 1,           // 0 first version, 1 refill grows the bar's way, charging pip thin + dim, pop when usable
+  pipFailBlink: 1,       // pips shake red when a move fails for lack of stamina
   juiceDip: 1,           // mantle jump feel, each switchable (0 off): camera dip + kick, FOV punch, whoosh
   juiceFov: 1,
   juiceSound: 1,
@@ -162,4 +164,5 @@ export const presets = {
   "L-cancel +1": { lCancelBoost: 1 }, "L-cancel +1.5": { lCancelBoost: 1.5 }, "L-cancel +3": { lCancelBoost: 3 },
   // stamina pips around the crosshair
   "Pips arc": { hudPips: 0 }, "Pips ring": { hudPips: 1 }, "Pips brackets": { hudPips: 2 },
+  "Pips classic": { pipStyle: 0, pipFailBlink: 0 }, "Pips charge": { pipStyle: 1, pipFailBlink: 0 }, "Pips charge + blink": { pipStyle: 1, pipFailBlink: 1 },
 };

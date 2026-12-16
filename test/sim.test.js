@@ -533,3 +533,15 @@ test("shooters lead you: with botLead 1 the shot aims ahead of where you're movi
   assert.ok(led !== null && plain !== null, "no shot fired");
   assert.ok(led > plain + 0.1, `led ${led?.toFixed(3)} vs plain ${plain?.toFixed(3)}`);
 });
+
+test("a move without the stamina for it says so (noStamina), and doesn't happen", () => {
+  const g = game(), p = g.player;
+  run(g, 5);
+  p.stamina = 0.3;
+  step(g, { ...idle, fwd: 1, dashPressed: true }, DT);
+  assert.ok(g.events.some((e) => e.type === "noStamina") && p.dashT <= 0, "dash with 0.3 stamina");
+  g.events.length = 0;
+  Object.assign(p, { y: 8, grounded: false, coyote: 0, stamina: 0.2 });
+  step(g, { ...idle, crouchPressed: true }, DT);
+  assert.ok(g.events.some((e) => e.type === "noStamina"), "dodge with 0.2 stamina");
+});

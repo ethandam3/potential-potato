@@ -122,19 +122,24 @@ gun.scale.setScalar(0.65);
 const $ = (id) => document.getElementById(id);
 const hud = { hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
   pulse: $("pulse"), stamina: $("stamina"), pips: [], pipKey: "" };
-let flashPipsT = 0;
+let flashPipsT = 0, failPipsT = 0;
 
 // Stamina pips as arcs around the crosshair (SVG, radius 18 px). Layouts (config.hudPips): 0 an arc under the
 // crosshair, 1 a full ring, 2 brackets on both sides (each side shows every pip). Angles: 0° right, 90° down.
-function buildPips(n, layout) {
+// pipStyle 1 draws every pip from the end nearest pip 1, so a refill grows in the same direction as the bar;
+// pipStyle 0 is the first version (each pip drawn clockwise, so some fill backwards), kept to compare.
+function buildPips(n, layout, style) {
   const arc = (a0, a1, cls) => {
-    const r = 18, p0 = [r * Math.cos((a0 * Math.PI) / 180), r * Math.sin((a0 * Math.PI) / 180)], p1 = [r * Math.cos((a1 * Math.PI) / 180), r * Math.sin((a1 * Math.PI) / 180)];
-    return `<path class="${cls}" pathLength="1" d="M${p0[0].toFixed(2)} ${p0[1].toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}"/>`;
+    const r = 18, rad = (a) => (a * Math.PI) / 180, p0 = [r * Math.cos(rad(a0)), r * Math.sin(rad(a0))], p1 = [r * Math.cos(rad(a1)), r * Math.sin(rad(a1))];
+    return `<path class="${cls}" pathLength="1" d="M${p0[0].toFixed(2)} ${p0[1].toFixed(2)}A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}"/>`;
   };
-  const spans = []; // [start, end] per pip, per side
+  const spans = []; // [start, end] per pip, per side; a pip fills from start to end
   const lay = (center, span, gap, reverse) => {
     const w = (span - gap * (n - 1)) / n;
-    for (let i = 0; i < n; i++) { const k = reverse ? n - 1 - i : i, a0 = center - span / 2 + k * (w + gap); (spans[i] ??= []).push([a0, a0 + w]); }
+    for (let i = 0; i < n; i++) {
+      const k = reverse ? n - 1 - i : i, a0 = center - span / 2 + k * (w + gap);
+      (spans[i] ??= []).push(reverse && style >= 1 ? [a0 + w, a0] : [a0, a0 + w]);
+    }
   };
   if (layout === 1) lay(90, 360 - 10, 10, false); // ring: pip 1 starts at the top and goes round clockwise
   else if (layout === 2) { lay(180, 80, 8, false); lay(0, 80, 8, true); } // brackets: pip 1 at the bottom of each side
@@ -303,6 +308,7 @@ function handleEvents() {
     else if (e.type === "dash") { fovNow += 8; if (e.down) shake += 0.05; }
     else if (e.type === "dashJump") fovNow += 6;
     else if (e.type === "lCancel") { flashPipsT = 0.15; sound("tick"); }
+    else if (e.type === "noStamina") failPipsT = 0.35;
     else if (e.type === "airDodge") { dipT = Math.max(dipT, 0.12); fovNow -= 4; }
     else if (e.type === "wallJump") { dust.position.set(e.x, e.y, e.z); dust.lookAt(camera.position); dustT = 0.35; sound("scuff"); }
     else if (e.type === "mantleJump") {
@@ -375,14 +381,22 @@ function render(alpha, dt) {
   setText(hud.kills, `Kills ${g.kills}`);
   pulseT = Math.max(0, pulseT - dt * 0.8);
   setStyle(hud.pulse, "opacity", pulseT.toFixed(2));
-  const pipKey = `${config.staminaMax}:${config.hudPips}`;
-  if (hud.pipKey !== pipKey) { buildPips(config.staminaMax, Math.round(config.hudPips)); hud.pipKey = pipKey; }
+  const style = Math.round(config.pipStyle), pipKey = `${config.staminaMax}:${config.hudPips}:${style}`;
+  if (hud.pipKey !== pipKey) { buildPips(config.staminaMax, Math.round(config.hudPips), style); hud.pipKey = pipKey; hud.full = []; hud.pop = []; }
   flashPipsT -= dt;
+  failPipsT -= dt;
   hud.stamina.classList.toggle("cue", p.jumpCue); // blue + thicker: a dash-jump or mantle jump is open right now
   hud.stamina.classList.toggle("flash", flashPipsT > 0); // white + thick: L-cancel landed
+  hud.stamina.classList.toggle("fail", failPipsT > 0 && config.pipFailBlink >= 0.5); // red shake: not enough stamina
   hud.pips.forEach((els, i) => {
-    const dash = `${Math.min(1, Math.max(0, p.stamina - i)).toFixed(2)} 1`;
-    for (const el of els) if (el.dataset.d !== dash) { el.dataset.d = dash; el.setAttribute("stroke-dasharray", dash); }
+    const f = Math.min(1, Math.max(0, p.stamina - i)), dash = `${f.toFixed(2)} 1`, full = f >= 1;
+    if (full && hud.full[i] === false) hud.pop[i] = 0.25; // a pip just became usable
+    hud.full[i] = full;
+    hud.pop[i] = Math.max(0, (hud.pop[i] ?? 0) - dt);
+    for (const el of els) {
+      if (el.dataset.d !== dash) { el.dataset.d = dash; el.setAttribute("stroke-dasharray", dash); }
+      if (style >= 1) { el.classList.toggle("charging", !full); el.classList.toggle("pop", hud.pop[i] > 0); }
+    }
   });
   perfT -= dt;
   if (perfT <= 0) {
@@ -425,7 +439,7 @@ function buildPanel() {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
     const whole = ["airJumps", "magSize", "botCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "shooterRampWaves",
-      "staminaMax", "hudPips", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
+      "staminaMax", "hudPips", "pipStyle", "pipFailBlink", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
     const step = whole.includes(key) ? 1 : max / 300; // counts and switches stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");

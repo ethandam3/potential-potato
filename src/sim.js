@@ -123,7 +123,7 @@ function stepPlayer(g, inp, dt) {
       if (p.dashT > 0) endDash(g, p); // leave the dash at its exit speed, not the burst
       p.vy = c.doubleJumpVel;
       g.events.push({ type: "doubleJump" });
-    }
+    } else if (p.airJumps > 0) g.events.push({ type: "noStamina" });
   }
   if (!jumped && p.jumpBuf > 0 && (p.grounded || p.coyote > 0)) {
     if (p.dashT > 0) endDash(g, p);
@@ -145,7 +145,7 @@ function stepPlayer(g, inp, dt) {
     Object.assign(p, { dashT: c.dashTime, dashGround: p.grounded, sliding: false, crouched: false });
     if (!p.grounded) p.dashReady = false;
     g.events.push({ type: "dash", down: dy < -0.5 });
-  }
+  } else if (inp.dashPressed && !jumped && p.dashT <= 0 && (p.grounded || p.dashReady)) g.events.push({ type: "noStamina" });
   if (p.dashT > 0) {
     p.dashT -= dt;
     p.vx = p.dashDir[0] * p.dashSpeed;
@@ -164,6 +164,7 @@ function stepPlayer(g, inp, dt) {
     } else if (!p.grounded) {
       if (timeToLand(g, p) <= c.lCancelBefore) p.lCancelArm = c.lCancelBefore + 2 * dt;
       else if (p.dodgeReady && p.stamina >= c.dodgeCost) airDodge(g, p);
+      else if (p.dodgeReady) g.events.push({ type: "noStamina" });
     } else if (p.landT <= c.lCancelAfter && !p.lCancelDone) lCancel(g, p, fx, fz);
   }
   p.lCancelArm = Math.max(0, p.lCancelArm - dt);
