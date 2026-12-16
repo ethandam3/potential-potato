@@ -115,7 +115,37 @@ const furnace = {
   botSpawns: [[-30, 0, -25], [30, 0, -25], [0, 6.5, 0], [0, 12.5, -11], [-25, 0, 25], [25, 0, 25], [0, 16, 20], [-36, 0, 0]],
 };
 
-export const arenas = { graybox: arena, point, incline, furnace };
+// The metrics gym (?arena=gym): one lane per move, every piece sized from measured thresholds (test/gym.test.js):
+// jump + mantle tops 3.9 m ledges, double jump + mantle 6.1 m; a running jump covers 7.9 m, a dash-jump 11.8 m,
+// jump + double 14.2 m, dash-jump + double 23.8 m; standing is 1.8 m tall, crouching and sliding 1.1 m; a plain hop is
+// 0.99 s in the air (the L-cancel refund needs 1.2 s). Spawn faces -z.
+// Later it becomes the tech range (a sign per move).
+export const gym = {
+  boxes: [
+    box(-60, -1, -110, 60, 0, 40), box(-61, 0, -111, 61, 12, -110), box(-61, 0, 40, 61, 12, 41), box(-61, 0, -110, -60, 12, 40), box(60, 0, -110, 61, 12, 40),
+    // 1 mantle: 3.5 m (jump + mantle) and 5.5 m (needs the double jump)
+    box(-48, 0, -16, -44, 3.5, -8), box(-42, 0, -16, -38, 5.5, -8),
+    // 2 mantle-jump staircase: 2 -> 4.5 -> 7 m
+    box(-32, 0, -16, -26, 2, -6), box(-32, 0, -28, -26, 4.5, -16), box(-32, 0, -46, -26, 7, -28), // deep steps: a mantle jump carries ~12 m
+    // 3 slide tunnel: a 1.3 m ceiling for 6 m (standing can't, crouch-walking is slow, a slide shoots through)
+    box(-20, 0, -14, -19, 3, -8), box(-15, 0, -14, -14, 3, -8), box(-19, 1.3, -14, -15, 3, -8),
+    // 4 gap runway at 2 m: gaps of 7 (jump), 11 (dash-jump) and 20 m (dash-jump + double)
+    box(-6, 0, -10, 0, 2, 10), box(-6, 0, -30, 0, 2, -17), box(-6, 0, -55, 0, 2, -40), box(-6, 0, -95, 0, 2, -75), // 13-15 m runways: room for a dash
+    // 5 wall-jump shaft: two 8 m towers 2.5 m apart (the Incline alley's proven size; fatigue caps a climb near 6.4 m, the rest is a mantle)
+    box(6, 0, -16, 10, 8, -11), box(12.5, 0, -16, 15.5, 8, -11),
+    // 6 edge-boost pillar, the lane past it kept clear
+    box(23.5, 0, -10.5, 24.5, 6, -9.5),
+    // 7 drop tower: 14 m (1.4 s of air: dodge dive, L-cancel refund); a ramp up its back
+    box(40, 0, -30, 48, 14, -22),
+  ],
+  ramps: [
+    { axis: "z", a0: 13, a1: -22, b0: 40, b1: 48, h0: 0, h1: 14 },
+  ],
+  playerSpawn: [0, 0, 30],
+  botSpawns: [[0, 0, -100]],
+};
+
+export const arenas = { graybox: arena, point, incline, furnace, gym };
 
 // Height of a ramp's surface at (x, z), or null when the point is outside its footprint.
 export function rampHeight(r, x, z) {

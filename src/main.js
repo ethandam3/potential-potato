@@ -1,12 +1,14 @@
 // Browser side: input, the fixed-timestep loop, three.js rendering, HUD and the tuning panel.
 // All game rules live in sim.js; this file only feeds it input and draws what it reports.
 import * as THREE from "three";
+import { buildWorld, affordanceCells } from "./style.js";
 import { config, presets } from "./config.js";
 import { arenas } from "./arena.js";
 import { createGame, resetRun, step, eyeHeight, speedShare } from "./sim.js";
 
 const params = new URLSearchParams(location.search);
 if (params.has("bots")) Object.assign(config, { botCount: +params.get("bots"), waveMode: false }); // ?bots=30: a fixed crowd to measure performance
+if (params.get("arena") === "gym") Object.assign(config, { waveMode: false, botCount: 0 }); // the gym is for moving, not fighting
 const testMode = params.has("test"); // automated checks: play without pointer lock
 // ?record: log where you go, how fast and with which move, 10 times a second, plus your moves, kills and deaths.
 // Nothing leaves the page: the death screen offers the session's runs as a JSON download (heatmaps, routes).
@@ -24,55 +26,11 @@ renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
 const canvas = renderer.domElement;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fb3c8);
-scene.fog = new THREE.Fog(0x9fb3c8, 40, 110);
 const camera = new THREE.PerspectiveCamera(config.fov, innerWidth / innerHeight, 0.05, 300);
 camera.rotation.order = "YXZ";
 scene.add(camera);
-scene.add(new THREE.HemisphereLight(0xe4ecf7, 0x4d5866, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(20, 40, 10);
-scene.add(sun);
-
-const edgeMat = new THREE.LineBasicMaterial({ color: 0x24303d, transparent: true, opacity: 0.35 });
-const shade = (top) => (top < 0 ? new THREE.Color(0x3f6f8f) : new THREE.Color().setHSL(0.58, 0.08, 0.42 + Math.min(top, 8) * 0.035)); // below ground = river
-// a line every 2 m on every surface, so your speed is readable wherever you are
-const gridTex = (() => {
-  const c = Object.assign(document.createElement("canvas"), { width: 64, height: 64 }), ctx = c.getContext("2d");
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = "#c2c9d1";
-  ctx.fillRect(0, 0, 64, 2);
-  ctx.fillRect(0, 0, 2, 64);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-})();
-function addSolid(geo, color, repeatU, repeatV, side = THREE.FrontSide) {
-  const map = gridTex.clone();
-  map.repeat.set(repeatU / 2, repeatV / 2);
-  map.needsUpdate = true;
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, map, flatShading: true, side }));
-  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
-  scene.add(mesh);
-  return mesh;
-}
-for (const { min: [x0, y0, z0], max: [x1, y1, z1] } of arena.boxes) {
-  addSolid(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), shade(y1), x1 - x0, z1 - z0).position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-}
-for (const r of arena.ramps) {
-  // a unit box whose top face is tilted to the ramp's slope
-  const geo = new THREE.BoxGeometry(1, 1, 1), pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5, a = r.a0 + (r.a1 - r.a0) * u, b = r.b0 + (r.b1 - r.b0) * (pos.getZ(i) + 0.5);
-    const y = pos.getY(i) > 0 ? r.h0 + (r.h1 - r.h0) * u : 0;
-    if (r.axis === "x") pos.setXYZ(i, a, y, b); else pos.setXYZ(i, b, y, a);
-  }
-  geo.computeVertexNormals();
-  addSolid(geo, shade(Math.max(r.h0, r.h1)), Math.abs(r.a1 - r.a0), r.b1 - r.b0, THREE.DoubleSide); // the remap can mirror faces
-}
+const worldMeshes = buildWorld(scene, arena, params.get("style")); // ?style=flat|materials|cel: the look drafts (src/style.js)
+window.__affordanceCells = (cols, rows) => affordanceCells(camera, worldMeshes, arena, cols, rows); // the readability test's answer key
 
 const botGeo = new THREE.BoxGeometry(1, 1.8, 1), visorGeo = new THREE.BoxGeometry(0.7, 0.25, 0.12);
 const botMat = new THREE.MeshLambertMaterial({ color: 0xff7a3d, flatShading: true }), shooterMat = new THREE.MeshLambertMaterial({ color: 0x8a5cf6, flatShading: true }), visorMat = new THREE.MeshBasicMaterial({ color: 0x1b1f26 });
@@ -216,6 +174,7 @@ const setStyle = (el, prop, v) => { if (el.style[prop] !== v) el.style[prop] = v
 // ---------- input ----------
 const keys = new Set(), edges = { jump: false, shift: false, crouch: false, slow: false, reload: false, melee: false };
 let yaw = 0, pitch = 0, firing = false, started = false;
+window.__setView = (y, p) => { yaw = y; pitch = p; }; // automated checks: point the camera
 const locked = () => testMode || document.pointerLockElement === canvas;
 const lock = () => { if (!testMode) canvas.requestPointerLock()?.catch?.(() => {}); };
 

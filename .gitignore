@@ -1,3 +1,4 @@
 bench/out/
 verify-evidence/
 .verify/
+__pycache__/
