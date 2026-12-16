@@ -49,6 +49,7 @@ export const config = {
   btDrain: 0.8,          // real seconds per pip (3 pips: 2.4 s of slow motion)
   btMinStart: 0.5,       // pips needed to start
   btRamp: 0.08,          // seconds to ease in and out
+  btFullFire: 1,         // 1: your rifle keeps its full real-time fire rate in bullet time; 0: it slows with you
 
   // C in the air: a press well above the ground dodges, one just as you land L-cancels
   dodgeCost: 0.5,        // stamina, once per airtime (Deadlock's down dash: ½ bar)
@@ -173,6 +174,8 @@ export const presets = {
   "Dodge brake": { dodgeBrake: 0.7, dodgeSlam: 0 }, "Dodge slam": { dodgeBrake: 0, dodgeSlam: 16 }, "Dodge both": { dodgeBrake: 0.4, dodgeSlam: 10 },
   // L-cancel speed kick
   "L-cancel +1": { lCancelBoost: 1 }, "L-cancel +1.5": { lCancelBoost: 1.5 }, "L-cancel +3": { lCancelBoost: 3 },
+  // rifle fire rate in bullet time
+  "Rifle full-speed in slow-mo": { btFullFire: 1 }, "Rifle slows in slow-mo": { btFullFire: 0 },
   // stamina pips around the crosshair
   "Pips arc": { hudPips: 0 }, "Pips ring": { hudPips: 1 }, "Pips brackets": { hudPips: 2 },
   "Pips classic": { pipStyle: 0, pipFailBlink: 0 }, "Pips charge": { pipStyle: 1, pipFailBlink: 0 }, "Pips charge + blink": { pipStyle: 1, pipFailBlink: 1 },

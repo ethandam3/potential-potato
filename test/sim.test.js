@@ -641,3 +641,18 @@ test("Incline v2: alternating wall jumps get you onto the alley roof; jumping al
   assert.equal(roof(true), true, "wall jumps didn't reach the roof");
   assert.equal(roof(false), false, "a plain jump reached the roof");
 });
+
+test("bullet time: the rifle keeps its real-time fire rate (btFullFire), or slows with you when it's off", () => {
+  const shots = (btFullFire) => {
+    const g = game({ btFullFire }), p = g.player;
+    run(g, 5);
+    run(g, 1, { jumpPressed: true });
+    run(g, 20, { slowPressed: true, slowHeld: true });
+    let n = 0;
+    for (let i = 0; i < 60; i++) { step(g, { ...idle, slowHeld: true, fire: true }, DT); n += g.events.filter((e) => e.type === "shot").length; g.events.length = 0; }
+    return n; // over 0.5 real seconds
+  };
+  const full = shots(1), slowed = shots(0);
+  assert.ok(full >= 4 && full <= 6, `full-speed: ${full} shots in 0.5 s`);
+  assert.ok(slowed <= full / 2 + 1, `slowed: ${slowed} vs ${full}`);
+});

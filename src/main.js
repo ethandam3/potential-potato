@@ -123,7 +123,7 @@ gun.scale.setScalar(0.65);
 const $ = (id) => document.getElementById(id);
 const hud = { slowmo: $("slowmo"), cross: $("crosshair"), hurtdir: $("hurtdir"), hp: $("hp"), ammo: $("ammo"), speed: $("speed"), kills: $("kills"), perf: $("perf"), hit: $("hitmarker"), hurt: $("hurt"),
   pulse: $("pulse"), stamina: $("stamina"), pips: [], pipKey: "" };
-let slowShown = 0, flashPipsT = 0, failPipsT = 0, hurtDirT = 0, hurtDx = 0, hurtDz = 0, crossK = -1;
+let streak = 0, lastKillAt = -9, crossFlareT = 0, slowShown = 0, flashPipsT = 0, failPipsT = 0, hurtDirT = 0, hurtDx = 0, hurtDz = 0, crossK = -1;
 
 // Stamina pips as arcs around the crosshair (SVG, radius 18 px). Layouts (config.hudPips): 0 an arc under the
 // crosshair, 1 a full ring, 2 brackets on both sides (each side shows every pip). Angles: 0° right, 90° down.
@@ -181,12 +181,13 @@ function noise(filter, f0, f1, dur, vol, q = 1.5) {
   n.connect(f).connect(gain).connect(master); n.start(t); n.stop(t + dur);
 }
 // vol: 0..1 extra scale (distance falloff, landing impact)
-function sound(kind, vol = 1) {
+function sound(kind, vol = 1, pitch = 1) {
   if (!audio || vol <= 0.01) return;
   switch (kind) {
     case "rifle": noise("bandpass", 2200, 900, 0.07, 0.22 * vol, 0.8); tone("sine", 140, 60, 0.06, 0.18 * vol); break;
     case "hit": tone("sine", 1500, 1500, 0.035, 0.12 * vol); break;
-    case "kill": tone("triangle", 700, 1700, 0.1, 0.2 * vol); break;
+    case "kill": tone("triangle", 700 * pitch, 1700 * pitch, 0.1, 0.2 * vol); break;
+    case "slowKill": tone("sine", 140, 45, 0.3, 0.35 * vol); break; // a heavy thunk for kills chained in bullet time
     case "hurt": tone("square", 170, 80, 0.16, 0.14 * vol); noise("lowpass", 500, 200, 0.12, 0.2 * vol); break;
     case "botWindup": tone("sine", 260, 900, 0.25, 0.09 * vol); break;
     case "botShot": tone("sawtooth", 1100, 320, 0.12, 0.08 * vol); break;
@@ -321,7 +322,15 @@ function handleEvents() {
       hitT = 0.15;
       hud.hit.classList.toggle("kill", e.kill);
       if (e.kill) shake += config.shakeKill;
-      sound(e.kill ? "kill" : "hit");
+      if (e.kill) {
+        // kill streak: kills within 1.5 s of each other climb in pitch and flare the crosshair (no numbers)
+        const now = performance.now() / 1000;
+        streak = now - lastKillAt < 1.5 ? streak + 1 : 1;
+        lastKillAt = now;
+        sound("kill", 1, 2 ** (Math.min(streak - 1, 7) / 12 * 2)); // up a whole tone per kill, capped
+        if (streak > 1) crossFlareT = 0.2;
+        if (streak > 1 && g.slowMix > 0.5) sound("slowKill");
+      } else sound("hit");
     } else if (e.type === "hurt") {
       hurtT = 0.5;
       shake += config.shakeHurt;
@@ -429,6 +438,8 @@ function render(alpha, dt) {
     setStyle(hud.hurtdir, "transform", `rotate(${Math.round((ang * 180) / Math.PI)}deg)`);
   }
   // the crosshair warms from white to orange as you earn the speed damage bonus
+  crossFlareT = Math.max(0, crossFlareT - dt);
+  setStyle(hud.cross, "transform", crossFlareT > 0 ? `scale(${(1 + 8 * crossFlareT).toFixed(1)})` : "");
   const k = Math.round(speedShare(g) * 10) / 10;
   if (k !== crossK) { crossK = k; hud.cross.style.background = `rgb(255, ${Math.round(255 - 90 * k)}, ${Math.round(255 - 200 * k)})`; hud.cross.style.boxShadow = k > 0 ? `0 0 ${4 + 6 * k}px rgba(255, 150, 40, ${k})` : ""; }
   // bullet time look: colour drains, a cold vignette closes in, the view narrows, the world goes muffled
@@ -499,7 +510,7 @@ function buildPanel() {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
     const whole = ["airJumps", "magSize", "botCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "shooterRampWaves",
-      "staminaMax", "hudPips", "pipStyle", "pipFailBlink", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
+      "staminaMax", "btFullFire", "hudPips", "pipStyle", "pipFailBlink", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
     const step = whole.includes(key) ? 1 : max / 300; // counts and switches stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");

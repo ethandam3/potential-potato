@@ -65,6 +65,7 @@ export const eyeHeight = (p) => (p.sliding ? SLIDE_EYE : p.crouched ? CROUCH_EYE
 // input: { fwd, side (−1..1), jumpPressed, slowHeld + slowPressed (Q: bullet time), dashPressed (Shift), crouchHeld + crouchPressed (C: crouch/slide/dodge/L-cancel), fire, reloadPressed, meleePressed, yaw, pitch }
 export function step(g, input, dt) {
   g.time += dt;
+  g.realDt = dt;
   stepBulletTime(g, input, dt);
   // bullet time: the world runs at btWorld speed and you at btPlayer, so you're faster than everything else
   const c = g.cfg, m = g.slowMix, world = dt * (1 - (1 - c.btWorld) * m), self = dt * (1 - (1 - c.btPlayer) * m);
@@ -501,6 +502,7 @@ function slopeAccel(g, p, dt) {
 // ---------- gun (hitscan) ----------
 function stepGun(g, inp, dt) {
   const p = g.player, c = g.cfg;
+  if (c.btFullFire >= 0.5) dt = g.realDt; // bullet time slows you, not your trigger finger (Max Payne)
   p.fireCd -= dt;
   p.recoil = Math.max(0, p.recoil - c.recoilRecover * dt);
   if (p.reloadT > 0) {
