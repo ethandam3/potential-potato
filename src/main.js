@@ -510,7 +510,7 @@ function buildPanel() {
     if (typeof config[key] !== "number") continue;
     const v = config[key], max = Math.max(1, defaults[key] * 3), label = document.createElement("label");
     const whole = ["airJumps", "magSize", "botCount", "waveBase", "waveGrowth", "swarmMax", "shooterEvery", "shooterRampWaves",
-      "staminaMax", "btFullFire", "hudPips", "pipStyle", "pipFailBlink", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
+      "staminaMax", "btFullFire", "dodgeSlide", "hudPips", "pipStyle", "pipFailBlink", "slideCurve", "wallDetect", "mantleNeedsJump", "mantleJumpKeep", "juiceDip", "juiceFov", "juiceSound"];
     const step = whole.includes(key) ? 1 : max / 300; // counts and switches stay whole
     label.innerHTML = `<span>${key}</span><input type="range" min="0" max="${max}" step="${step}" value="${v}"><output>${+v.toFixed(3)}</output>`;
     const input = label.querySelector("input"), out = label.querySelector("output");

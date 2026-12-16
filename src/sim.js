@@ -24,7 +24,7 @@ export function resetRun(g) {
     stamina: c.staminaMax, jumpCue: false, sliding: false, slideDecel: 0, slideArmed: false, crouched: false, prevFwd: 0,
     hp: c.maxHp, dead: false, ammo: c.magSize, reloadT: 0, fireCd: 0,
     meleeCd: 0, mantleT: 0, recentSpeed: 0, mantleJumpBuf: 0, wallJumps: 0, wallFatigue: 0,
-    bt: false, dodgeReady: true, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
+    bt: false, dodgeReady: true, slideLatch: false, lCancelArm: 0, lCancelDone: false, landT: 1e9, landSpeed: 0,
   };
   g.kills = 0;
   g.bots = [];
@@ -183,7 +183,7 @@ function stepPlayer(g, inp, dt) {
       g.events.push({ type: "dashCancel" });
     } else if (!p.grounded) {
       if (timeToLand(g, p) <= c.lCancelBefore) p.lCancelArm = c.lCancelBefore + 2 * dt;
-      else if (p.dodgeReady && p.stamina >= c.dodgeCost) airDodge(g, p);
+      else if (p.dodgeReady && p.stamina >= c.dodgeCost) airDodge(g, p, wl > 0 ? wx : fx, wl > 0 ? wz : fz);
       else if (p.dodgeReady) g.events.push({ type: "noStamina" });
     } else if (p.landT <= c.lCancelAfter && !p.lCancelDone) lCancel(g, p, fx, fz);
   }
@@ -195,7 +195,8 @@ function stepPlayer(g, inp, dt) {
   if (p.grounded && !jumped && p.dashT <= 0 && inp.crouchHeld && !p.sliding &&
       ((p.slideArmed && hs >= c.slideMinSpeed) || (p.crouched && fwdTap))) startSlide(g, p, hs, fx, fz);
   hs = Math.hypot(p.vx, p.vz);
-  if (p.sliding && (!inp.crouchHeld || hs < c.slideEndSpeed)) p.sliding = false;
+  if (p.sliding && ((!inp.crouchHeld && !p.slideLatch) || hs < c.slideEndSpeed)) p.sliding = false;
+  if (!p.sliding) p.slideLatch = false;
   if (p.grounded) p.slideArmed = false;
   p.crouched = p.grounded && !p.sliding && p.dashT <= 0 && (inp.crouchHeld || (p.h < BODY_H && !headroom(g, { ...p, h: BODY_H }, p.y))); // stay down under a low ceiling
   p.h = p.sliding || p.crouched ? CROUCH_H : BODY_H;
@@ -223,15 +224,17 @@ function stepPlayer(g, inp, dt) {
     p.vz *= s;
   }
 
-  if (p.dashT <= 0 || p.dashGround) p.vy -= c.gravity * dt;
+  if (p.dashT <= 0 || p.dashGround) p.vy -= c.gravity * (p.dodgeReady ? 1 : c.dodgeFall) * dt; // after a dodge gravity is dodgeFall× (0: a straight line)
   // wall slide: falling while pushing into a wall caps your fall; your speed along the wall is untouched
   if (wall && !jumped && p.vy < -c.wallSlideFall && wl > 0 && wx * wall.nx + wz * wall.nz < -0.3 * Math.hypot(wall.nx, wall.nz)) p.vy = -c.wallSlideFall;
+  const dodged = !p.dodgeReady;
   moveBody(g, p, dt);
   if (p.grounded) { p.airJumps = c.airJumps; p.dashReady = true; p.dodgeReady = true; p.wallJumps = 0; p.wallFatigue = 0; }
   if (p.grounded && !wasGrounded) { // touchdown
     Object.assign(p, { landT: 0, landSpeed: hs, lCancelDone: false });
     g.events.push({ type: "land", hard: Math.min(1, -p.fallSpeed / 15) });
     if (p.lCancelArm > 0) lCancel(g, p, fx, fz);
+    else if (dodged && c.dodgeSlide >= 0.5) { startSlide(g, p, hs, fx, fz); p.slideLatch = true; } // a dodge lands you sliding, even after a tap
   } else if (p.grounded) p.landT += dt;
   else { p.sliding = false; p.crouched = false; p.slideArmed = true; p.h = BODY_H; }
   p.jumpCue = p.dashGround && (p.dashT > 0 || p.dashGrace > 0) && p.stamina >= 1;
@@ -274,12 +277,14 @@ function timeToLand(g, p) {
   return h <= 0 ? 0 : (p.vy + Math.sqrt(p.vy * p.vy + 2 * G * h)) / G;
 }
 
-// Air dodge (½ pip, once per airtime): cut your sideways speed and/or slam down, so a shot led along your path misses.
-function airDodge(g, p) {
-  const c = g.cfg, k = 1 - c.dodgeBrake;
+// Air dodge (½ pip, once per airtime): turn toward your keys (forward with none), cut or floor your sideways
+// speed and send you down, so a shot led along your path misses. (dx, dz): unit direction.
+function airDodge(g, p, dx, dz) {
+  const c = g.cfg;
   if (p.dashT > 0) endDash(g, p);
-  p.vx *= k;
-  p.vz *= k;
+  const hs = Math.max(Math.hypot(p.vx, p.vz) * (1 - c.dodgeBrake), c.dodgeMinSpeed);
+  p.vx = dx * hs;
+  p.vz = dz * hs;
   p.vy = Math.min(p.vy, -c.dodgeSlam);
   p.stamina -= c.dodgeCost;
   p.dodgeReady = false;

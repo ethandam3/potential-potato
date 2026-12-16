@@ -3,7 +3,7 @@
 // random moment while the bullet is in flight. Hit rate over 1000 trials per response, plus how far each
 // response puts you from where the shooter predicted, 0.2 / 0.3 / 0.5 s later. node bench/airdodge.mjs
 const repo = new URL("..", import.meta.url).href.replace(/\/$/, "");
-const { config } = await import(`${repo}/src/config.js`);
+const { config, presets } = await import(`${repo}/src/config.js`);
 const { createGame, step } = await import(`${repo}/src/sim.js`);
 const box = (x0, y0, z0, x1, y1, z1) => ({ min: [x0, y0, z0], max: [x1, y1, z1] });
 const flat = { boxes: [box(-100, -1, -100, 100, 0, 100)], ramps: [], playerSpawn: [15, 0, 0], botSpawns: [[90, 0, 90]] };
@@ -32,10 +32,17 @@ const responses = {
   "dodge stop (½ pip)": { press: { crouchPressed: true }, hold: { fwd: 0 }, cfg: { dodgeBrake: 1, dodgeSlam: 0 } },
   "dodge stop+drop (½ pip)": { press: { crouchPressed: true, crouchHeld: true }, hold: { fwd: 0, crouchHeld: true }, cfg: { dodgeBrake: 1, dodgeSlam: 6 } },
 };
+// the angled dodges (they follow your keys): keep holding the way you dashed, or flip to the other key as you press C
+for (const n of ["Dodge angle 30°", "Dodge angle 45°", "Dodge angle 60°", "Dodge dive", "Dodge ease"]) {
+  responses[`${n} · same key`] = { press: { crouchPressed: true }, hold: {}, cfg: presets[n] };
+  responses[`${n} · flip key`] = { press: { crouchPressed: true }, hold: { flip: true }, cfg: presets[n] };
+}
+const only = process.argv[2]; // node bench/airdodge.mjs "Dodge" runs only responses whose name has that text
 for (const [scenario, startY] of [["a hop off the ground", 0], ["falling off a 6 m rooftop", 6]]) {
 console.log(`\n${scenario}:`);
 console.log("response                  hit rate (all · reacting in the 1st half of the flight)   off the predicted spot after 0.2 / 0.3 / 0.5 s (mean m)");
 for (const [name, r] of Object.entries(responses)) {
+  if (only && !name.includes(only)) continue;
   seed = 11; // same 1000 situations for every response
   let hits = 0, trials = 0, earlyHits = 0, early = 0;
   const off = [0, 0, 0];
@@ -61,6 +68,7 @@ for (const [name, r] of Object.entries(responses)) {
       }
       if (responded) Object.assign(inp, r.hold);
       else if (respondAt !== null && t >= respondAt) { Object.assign(inp, r.hold, r.press); responded = true; snap = { ...p, t }; }
+      if (responded && r.hold.flip) { inp.fwd = -side; delete inp.flip; }
       step(g, inp, dt);
       g.events.length = 0;
       if (snap) [0.2, 0.3, 0.5].forEach((dtp, i) => {

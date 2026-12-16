@@ -6,8 +6,9 @@ One file per player-facing feature, each driven by a `potato.py drive <journey>`
 |---|---|---|
 | Start, HUD, first wave | `boot` | [boot-and-hud.md](boot-and-hud.md) |
 | Dash, crouch, wall jump | `movement` | [movement.md](movement.md) |
+| Air dodge into a landing slide | `air-dodge` | [air-dodge.md](air-dodge.md) |
 | Stamina pips around the crosshair | `pips` | [stamina-pips.md](stamina-pips.md) |
 | Bullet time (hold Q in the air) | `bullet-time` | [bullet-time.md](bullet-time.md) |
 | Death screen and restart | `death` | [death-and-restart.md](death-and-restart.md) |
 
-Not mapped yet: melee (right click), mantle / mantle slide, air dodge and L-cancel (C in the air), slide-hop / bunny hop, edge boost, kill-streak sound and crosshair flare, the T tuning panel, `?arena=point|furnace`.
+Not mapped yet: melee (right click), mantle / mantle slide, L-cancel, slide-hop / bunny hop, edge boost, kill-streak sound and crosshair flare, the T tuning panel, `?arena=point|furnace`.

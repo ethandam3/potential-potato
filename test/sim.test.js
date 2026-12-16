@@ -452,12 +452,12 @@ test("air dodge: C high in the air cuts sideways speed and drops you, for ½ pip
   run(g, 5);
   Object.assign(p, { y: 8, vx: 10, vz: 0, vy: 0, grounded: false, coyote: 0 });
   const st = p.stamina;
-  run(g, 1, { crouchPressed: true, crouchHeld: true });
-  assert.ok(Math.abs(p.vx - 10 * (1 - config.dodgeBrake)) < 0.2, `vx ${p.vx}`);
+  run(g, 1, { side: 1, crouchPressed: true, crouchHeld: true }); // holding D: the dodge keeps going +x
+  assert.ok(Math.abs(p.vx - Math.max(10 * (1 - config.dodgeBrake), config.dodgeMinSpeed)) < 0.2, `vx ${p.vx}`);
   assert.ok(p.vy <= -config.dodgeSlam + 0.1, `vy ${p.vy}`);
   assert.ok(Math.abs(st - p.stamina - config.dodgeCost) < 0.02, "wrong cost");
   const vx = p.vx;
-  run(g, 1, { crouchPressed: true });
+  run(g, 1, { side: 1, crouchPressed: true });
   assert.ok(Math.abs(p.vx - vx) < 0.05, "dodged twice in one airtime");
 });
 
@@ -655,4 +655,17 @@ test("bullet time: the rifle keeps its real-time fire rate (btFullFire), or slow
   const full = shots(1), slowed = shots(0);
   assert.ok(full >= 4 && full <= 6, `full-speed: ${full} shots in 0.5 s`);
   assert.ok(slowed <= full / 2 + 1, `slowed: ${slowed} vs ${full}`);
+});
+
+test("air dodge lands you sliding from any height, even after a tap of C (wavedash)", () => {
+  for (const h of [2, 8]) {
+    const g = game(), p = g.player;
+    run(g, 5);
+    Object.assign(p, { y: h, vx: 0, vz: -8, vy: 0, grounded: false, coyote: 0 });
+    run(g, 1, { fwd: 1, crouchPressed: true, crouchHeld: true }); // a single tap
+    let t = 0;
+    while (!p.grounded && t++ < 400) run(g, 1, { fwd: 1 });
+    run(g, 6, { fwd: 1 });
+    assert.ok(p.sliding, `not sliding after a dodge from ${h} m`);
+  }
 });

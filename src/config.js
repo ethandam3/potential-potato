@@ -53,8 +53,11 @@ export const config = {
 
   // C in the air: a press well above the ground dodges, one just as you land L-cancels
   dodgeCost: 0.5,        // stamina, once per airtime (Deadlock's down dash: ½ bar)
-  dodgeBrake: 0.4,       // share of your sideways speed the dodge removes...
-  dodgeSlam: 10,         // ...and how fast it sends you down (m/s)
+  dodgeBrake: 0,         // share of your sideways speed the dodge removes... (default: the Dive preset)
+  dodgeSlam: 5,          // ...and how fast it sends you down (m/s)
+  dodgeMinSpeed: 9,      // ...but never leaves you slower than this sideways (m/s), toward your keys
+  dodgeFall: 1,          // gravity after the dodge, × normal (0: a straight line down at the dodge's angle)
+  dodgeSlide: 1,         // 1: landing after a dodge always slides, even if you only tapped C
   lCancelBefore: 0.1,    // the L-cancel window: this long before touchdown...
   lCancelAfter: 0.05,    // ...to this long after
   lCancelBoost: 1.5,     // extra speed on the landing slide
@@ -171,7 +174,14 @@ export const presets = {
   // wall detection (what edges do emerges from each; see bench/edgeboost.mjs)
   "Wall ray": { wallDetect: 0 }, "Wall fan": { wallDetect: 1 }, "Wall closest": { wallDetect: 2 },
   // air dodge (C high up in the air); see bench/airdodge.mjs
-  "Dodge brake": { dodgeBrake: 0.7, dodgeSlam: 0 }, "Dodge slam": { dodgeBrake: 0, dodgeSlam: 16 }, "Dodge both": { dodgeBrake: 0.4, dodgeSlam: 10 },
+  "Dodge brake": { dodgeBrake: 0.7, dodgeSlam: 0, dodgeMinSpeed: 0, dodgeFall: 1, dodgeSlide: 0 }, "Dodge slam": { dodgeBrake: 0, dodgeSlam: 16, dodgeMinSpeed: 0, dodgeFall: 1, dodgeSlide: 0 }, "Dodge both": { dodgeBrake: 0.4, dodgeSlam: 10, dodgeMinSpeed: 0, dodgeFall: 1, dodgeSlide: 0 },
+  // angled dodges into a landing slide (wavedash): a straight line at a fixed angle, 14 m/s along it...
+  "Dodge angle 30°": { dodgeBrake: 1, dodgeMinSpeed: 12.1, dodgeSlam: 7, dodgeFall: 0, dodgeSlide: 1 },
+  "Dodge angle 45°": { dodgeBrake: 1, dodgeMinSpeed: 9.9, dodgeSlam: 9.9, dodgeFall: 0, dodgeSlide: 1 },
+  "Dodge angle 60°": { dodgeBrake: 1, dodgeMinSpeed: 7, dodgeSlam: 12.1, dodgeFall: 0, dodgeSlide: 1 },
+  // ...a dive that keeps your speed and arcs down, and an eased one where gravity pulls harder instead of a snap
+  "Dodge dive": { dodgeBrake: 0, dodgeMinSpeed: 9, dodgeSlam: 5, dodgeFall: 1, dodgeSlide: 1 },
+  "Dodge ease": { dodgeBrake: 0.2, dodgeMinSpeed: 8, dodgeSlam: 0, dodgeFall: 2.2, dodgeSlide: 1 },
   // L-cancel speed kick
   "L-cancel +1": { lCancelBoost: 1 }, "L-cancel +1.5": { lCancelBoost: 1.5 }, "L-cancel +3": { lCancelBoost: 3 },
   // rifle fire rate in bullet time
